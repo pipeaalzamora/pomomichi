@@ -7,12 +7,29 @@ import {
   Task,
   TimerSettings,
   KeyboardShortcuts,
+  ThemeProfile,
+  DailyStat,
 } from './types';
-import {
-  StorageService,
-  getTodayDateString,
-} from './services/storageService';
+import { StorageService } from './services/storageService';
 import { audioService } from './services/audioSynthesizer';
+import { useAuth } from './contexts/AuthContext';
+import {
+  ensureUserInitialized,
+  subscribeToUserData,
+  updateUserProfileFields,
+  saveTaskToCloud,
+  deleteTaskFromCloud,
+  saveCatToCloud,
+  deleteCustomCatFromCloud,
+  saveDailyStatToCloud,
+  saveAchievementToCloud,
+  pushFullSnapshotToCloud,
+} from './services/firestoreService';
+import {
+  evaluateStreakStatus,
+  advanceStreakOnCompletion,
+  getTodayLocal,
+} from './services/streakService';
 import { TimerDisplay } from './components/TimerDisplay';
 import { CatSanctuary } from './components/CatSanctuary';
 import { TaskManager } from './components/TaskManager';
@@ -23,6 +40,8 @@ import { AchievementsModal } from './components/AchievementsModal';
 import { ShortcutsModal } from './components/ShortcutsModal';
 import { SettingsModal } from './components/SettingsModal';
 import { UploadCatPhotoModal } from './components/UploadCatPhotoModal';
+import { StreakWidget } from './components/StreakWidget';
+import { AccountMenu } from './components/AccountMenu';
 import {
   Clock,
   Heart,
@@ -36,23 +55,101 @@ import {
   Moon,
   Sun,
   Sparkles,
-  Wifi,
+  Compass,
+  Shield,
+  AlertCircle,
+  X,
 } from 'lucide-react';
 
+interface ToastMessage {
+  id: string;
+  text: string;
+  tone: 'info' | 'success' | 'warning' | 'error';
+}
+
+function computeUnlockables(
+  state: AppState,
+  totalPoms: number,
+  totalTasks: number,
+  streak: number,
+  dailyHistory: Record<string, DailyStat>
+) {
+  let newlyUnlockedCat: CatAvatar | null = null;
+  const changedCats: CatAvatar[] = [];
+
+  const updatedCats = state.cats.map((cat) => {
+    if (cat.unlocked) return cat;
+    const req = cat.unlockRequirement;
+    let shouldUnlock = false;
+    if (req.type === 'pomodoros' && totalPoms >= req.value) shouldUnlock = true;
+    else if (req.type === 'tasks' && totalTasks >= req.value) shouldUnlock = true;
+    else if (req.type === 'streak' && streak >= req.value) shouldUnlock = true;
+
+    if (shouldUnlock) {
+      const unlockedCat = { ...cat, unlocked: true };
+      newlyUnlockedCat = unlockedCat;
+      changedCats.push(unlockedCat);
+      return unlockedCat;
+    }
+    return cat;
+  });
+
+  const today = getTodayLocal();
+  const todayCount = dailyHistory[today]?.completedPomodoros || 0;
+  const totalUnlockedCats = updatedCats.filter((c) => c.unlocked).length;
+  const totalMinutes = Object.values(dailyHistory).reduce(
+    (acc, cur) => acc + (cur.focusMinutes || 0),
+    0
+  );
+
+  const changedAchievements: AppState['achievements'] = [];
+  const updatedAchievements = state.achievements.map((ach) => {
+    let progress = ach.progress;
+    let unlocked = ach.unlocked;
+
+    if (ach.id === 'first_purr') progress = Math.min(1, totalPoms);
+    else if (ach.id === 'session_champion') progress = Math.min(4, todayCount);
+    else if (ach.id === 'streak_3') progress = Math.min(3, streak);
+    else if (ach.id === 'streak_7') progress = Math.min(7, streak);
+    else if (ach.id === 'task_master_5') progress = Math.min(5, totalTasks);
+    else if (ach.id === 'cat_collector_4') progress = Math.min(4, totalUnlockedCats);
+    else if (ach.id === 'century_focus') progress = Math.min(250, totalMinutes);
+
+    if (!unlocked && progress >= ach.maxProgress) {
+      unlocked = true;
+    }
+
+    const changed = progress !== ach.progress || unlocked !== ach.unlocked;
+    const nextAch = {
+      ...ach,
+      progress,
+      unlocked,
+      unlockedAt: unlocked && !ach.unlockedAt ? Date.now() : ach.unlockedAt,
+    };
+    if (changed) changedAchievements.push(nextAch);
+    return nextAch;
+  });
+
+  return { updatedCats, updatedAchievements, newlyUnlockedCat, changedCats, changedAchievements };
+}
+
 export default function App() {
+  const { user, authReady, authError, clearAuthError } = useAuth();
   const [appState, setAppState] = useState<AppState>(() => StorageService.loadState());
   const [activeTab, setActiveTab] = useState<'timer' | 'sanctuary' | 'tasks' | 'stats'>('timer');
+  const [cloudSynced, setCloudSynced] = useState(false);
+  const [toast, setToast] = useState<ToastMessage | null>(null);
 
-  // Modals state
+  // Modals
   const [showAmbientPanel, setShowAmbientPanel] = useState(false);
   const [showCloudModal, setShowCloudModal] = useState(false);
   const [showAchievementsModal, setShowAchievementsModal] = useState(false);
   const [showShortcutsModal, setShowShortcutsModal] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
-  const [showUpload3DModal, setShowUpload3DModal] = useState(false);
+  const [showUploadPhotoModal, setShowUploadPhotoModal] = useState(false);
   const [unlockedCatBanner, setUnlockedCatBanner] = useState<CatAvatar | null>(null);
 
-  // Timer engine state
+  // Timer engine
   const [sessionType, setSessionType] = useState<SessionType>('focus');
   const [timeLeft, setTimeLeft] = useState<number>(() => appState.settings.focusDuration * 60);
   const [isRunning, setIsRunning] = useState<boolean>(false);
@@ -62,23 +159,171 @@ export default function App() {
   const timerRef = useRef<number | null>(null);
   const stateRef = useRef(appState);
   stateRef.current = appState;
+  const userRef = useRef(user);
+  userRef.current = user;
+  const initializedUidRef = useRef<string | null>(null);
+  const streakEvaluatedRef = useRef(false);
 
-  // Sync Dark Mode class to <html>
+  const showToast = useCallback((text: string, tone: ToastMessage['tone'] = 'info') => {
+    const id = `${Date.now()}`;
+    setToast({ id, text, tone });
+    setTimeout(() => {
+      setToast((curr) => (curr?.id === id ? null : curr));
+    }, 5000);
+  }, []);
+
+  const reportCloudError = useCallback(
+    (err: unknown) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.toLowerCase().includes('quota') || msg.toLowerCase().includes('resource-exhausted')) {
+        showToast('Cuota diaria de Firestore alcanzada. Tus cambios siguen guardados localmente.', 'warning');
+      } else {
+        console.error('Firestore sync error:', err);
+      }
+    },
+    [showToast]
+  );
+
+  // Apply Dual Theme (Mujer / Hombre) + Dark Mode on <html>
   useEffect(() => {
+    document.documentElement.setAttribute('data-theme', appState.themeProfile || 'mujer');
     if (appState.darkMode) {
       document.documentElement.classList.add('dark');
     } else {
       document.documentElement.classList.remove('dark');
     }
-  }, [appState.darkMode]);
+  }, [appState.darkMode, appState.themeProfile]);
 
-  // Persist local state whenever it changes
+  // Persist locally as offline cache
   useEffect(() => {
     StorageService.saveStateLocally(appState);
   }, [appState]);
 
-  // SSE Real-time room streaming
+  // Evaluate streak status on initial local mount (auto-consumes freeze shield if missed 1 day)
   useEffect(() => {
+    if (streakEvaluatedRef.current) return;
+    streakEvaluatedRef.current = true;
+    const current = stateRef.current;
+    const evalResult = evaluateStreakStatus({
+      currentStreakDays: current.currentStreakDays,
+      bestStreakDays: current.bestStreakDays,
+      lastActiveDate: current.lastActiveDate,
+      streakFreezes: current.streakFreezes,
+      streakFrozenDates: current.streakFrozenDates,
+      dailyHistory: current.dailyHistory,
+    });
+    if (
+      evalResult.currentStreakDays !== current.currentStreakDays ||
+      evalResult.streakFreezes !== current.streakFreezes ||
+      evalResult.streakFrozenDates.length !== current.streakFrozenDates.length
+    ) {
+      setAppState((prev) => ({
+        ...prev,
+        currentStreakDays: evalResult.currentStreakDays,
+        bestStreakDays: evalResult.bestStreakDays,
+        streakFreezes: evalResult.streakFreezes,
+        streakFrozenDates: evalResult.streakFrozenDates,
+      }));
+      if (evalResult.usedFreezeToday) {
+        showToast('Un escudo protector salvó tu racha de ayer.', 'info');
+      }
+    }
+  }, [showToast]);
+
+  // Firebase Auth + Real-Time Firestore Subscription
+  useEffect(() => {
+    if (!authReady) return;
+    if (!user) {
+      initializedUidRef.current = null;
+      setCloudSynced(false);
+      return;
+    }
+
+    let unsubscribe: (() => void) | null = null;
+    let cancelled = false;
+
+    const connectCloud = async () => {
+      try {
+        if (initializedUidRef.current !== user.uid) {
+          const migrated = await ensureUserInitialized(user, stateRef.current);
+          initializedUidRef.current = user.uid;
+          if (migrated && !cancelled) {
+            showToast('Tus datos locales se guardaron en tu cuenta de Firestore.', 'success');
+          }
+        }
+        if (cancelled) return;
+
+        unsubscribe = subscribeToUserData(user.uid, {
+          onProfile: (profile) => {
+            setCloudSynced(true);
+            setAppState((prev) => {
+              const nextHistory = prev.dailyHistory;
+              const evalResult = evaluateStreakStatus({
+                currentStreakDays: profile.currentStreakDays ?? prev.currentStreakDays,
+                bestStreakDays: profile.bestStreakDays ?? prev.bestStreakDays,
+                lastActiveDate: profile.lastActiveDate ?? prev.lastActiveDate,
+                streakFreezes: profile.streakFreezes ?? prev.streakFreezes,
+                streakFrozenDates: profile.streakFrozenDates ?? prev.streakFrozenDates,
+                dailyHistory: nextHistory,
+              });
+
+              if (evalResult.usedFreezeToday) {
+                showToast('Un escudo protector mantuvo viva tu racha.', 'info');
+                updateUserProfileFields(user.uid, {
+                  streakFreezes: evalResult.streakFreezes,
+                  streakFrozenDates: evalResult.streakFrozenDates,
+                }).catch(reportCloudError);
+              }
+
+              return {
+                ...prev,
+                themeProfile: profile.themeProfile === 'hombre' ? 'hombre' : 'mujer',
+                darkMode: Boolean(profile.darkMode),
+                activeCatId: profile.activeCatId || prev.activeCatId,
+                activeTaskId: profile.activeTaskId || null,
+                completedPomodorosTotal: profile.completedPomodorosTotal ?? prev.completedPomodorosTotal,
+                completedTasksTotal: profile.completedTasksTotal ?? prev.completedTasksTotal,
+                currentStreakDays: evalResult.currentStreakDays,
+                bestStreakDays: evalResult.bestStreakDays,
+                lastActiveDate: profile.lastActiveDate || prev.lastActiveDate,
+                streakFreezes: evalResult.streakFreezes,
+                streakFrozenDates: evalResult.streakFrozenDates,
+                dailyGoalPomodoros: profile.dailyGoalPomodoros || prev.dailyGoalPomodoros || 3,
+                settings: { ...prev.settings, ...(profile.settings || {}) },
+                shortcuts: { ...prev.shortcuts, ...(profile.shortcuts || {}) },
+              };
+            });
+          },
+          onTasks: (tasks) => {
+            setAppState((prev) => ({ ...prev, tasks }));
+          },
+          onCats: (cats) => {
+            setAppState((prev) => ({ ...prev, cats }));
+          },
+          onDailyStats: (dailyHistory) => {
+            setAppState((prev) => ({ ...prev, dailyHistory }));
+          },
+          onAchievements: (achievements) => {
+            setAppState((prev) => ({ ...prev, achievements }));
+          },
+          onError: reportCloudError,
+        });
+      } catch (err) {
+        reportCloudError(err);
+      }
+    };
+
+    connectCloud();
+
+    return () => {
+      cancelled = true;
+      if (unsubscribe) unsubscribe();
+    };
+  }, [user, authReady, showToast, reportCloudError]);
+
+  // Guest SSE Multi-device Room Stream (disabled when authenticated to Firestore)
+  useEffect(() => {
+    if (user) return;
     const unsubscribe = StorageService.connectRoomStream(
       appState.roomCode,
       (remoteUpdate) => {
@@ -89,243 +334,208 @@ export default function App() {
           shortcuts: { ...prev.shortcuts, ...(remoteUpdate.shortcuts || {}) },
         }));
       },
-      (count) => {
-        setPeerCount(count);
-      }
+      (count) => setPeerCount(count)
     );
+    return () => unsubscribe();
+  }, [appState.roomCode, user]);
 
-    return () => {
-      unsubscribe();
-    };
-  }, [appState.roomCode]);
-
-  // Periodic automatic backup every 5 minutes
+  // Keep local/server backup every 5 minutes
   useEffect(() => {
     const backupInterval = setInterval(() => {
-      StorageService.saveAutoBackup(stateRef.current, 'Copia de seguridad periódica');
+      StorageService.saveAutoBackup(stateRef.current, 'Copia automática');
     }, 5 * 60 * 1000);
-
     return () => clearInterval(backupInterval);
   }, []);
 
-  // Check and unlock new cats & achievements
-  const checkUnlockables = useCallback(
-    (totalPoms: number, totalTasks: number, streak: number) => {
-      setAppState((prev) => {
-        let catUnlockedThisTime: CatAvatar | null = null;
-
-        const updatedCats = prev.cats.map((cat) => {
-          if (cat.unlocked) return cat;
-
-          let shouldUnlock = false;
-          const req = cat.unlockRequirement;
-
-          if (req.type === 'pomodoros' && totalPoms >= req.value) {
-            shouldUnlock = true;
-          } else if (req.type === 'tasks' && totalTasks >= req.value) {
-            shouldUnlock = true;
-          } else if (req.type === 'streak' && streak >= req.value) {
-            shouldUnlock = true;
-          }
-
-          if (shouldUnlock) {
-            catUnlockedThisTime = cat;
-            return { ...cat, unlocked: true };
-          }
-          return cat;
-        });
-
-        // Achievements update
-        const updatedAchievements = prev.achievements.map((ach) => {
-          let progress = ach.progress;
-          let unlocked = ach.unlocked;
-
-          if (ach.id === 'first_purr') {
-            progress = Math.min(1, totalPoms);
-          } else if (ach.id === 'session_champion') {
-            const today = getTodayDateString();
-            const todayCount = prev.dailyHistory[today]?.completedPomodoros || 0;
-            progress = Math.min(4, todayCount);
-          } else if (ach.id === 'streak_3') {
-            progress = Math.min(3, streak);
-          } else if (ach.id === 'streak_7') {
-            progress = Math.min(7, streak);
-          } else if (ach.id === 'task_master_5') {
-            progress = Math.min(5, totalTasks);
-          } else if (ach.id === 'cat_collector_4') {
-            const totalUnlocked = updatedCats.filter((c) => c.unlocked).length;
-            progress = Math.min(4, totalUnlocked);
-          } else if (ach.id === 'century_focus') {
-            const totalMinutes = Object.values(prev.dailyHistory).reduce(
-              (acc, cur) => acc + (cur.focusMinutes || 0),
-              0
-            );
-            progress = Math.min(250, totalMinutes);
-          }
-
-          if (!unlocked && progress >= ach.maxProgress) {
-            unlocked = true;
-          }
-
-          return { ...ach, progress, unlocked, unlockedAt: unlocked ? Date.now() : ach.unlockedAt };
-        });
-
-        if (catUnlockedThisTime) {
-          setUnlockedCatBanner(catUnlockedThisTime);
-          audioService.playSoftMeow('happy');
-          try {
-            confetti({
-              particleCount: 80,
-              spread: 70,
-              origin: { y: 0.6 },
-              colors: ['#F472B6', '#FBBF24', '#60A5FA', '#34D399'],
-            });
-          } catch {
-            // ignore
-          }
-        }
-
-        return {
-          ...prev,
-          cats: updatedCats,
-          achievements: updatedAchievements,
-        };
-      });
+  // Update displayed timer smoothly when user changes durations while paused
+  const syncTimerToDuration = useCallback(
+    (nextSettings: TimerSettings, currentType: SessionType) => {
+      if (isRunning) return;
+      const secs = {
+        focus: nextSettings.focusDuration * 60,
+        shortBreak: nextSettings.shortBreakDuration * 60,
+        longBreak: nextSettings.longBreakDuration * 60,
+      }[currentType];
+      setTimeLeft(secs);
     },
-    []
+    [isRunning]
   );
 
   // Handle Session Completion
   const handleSessionComplete = useCallback(() => {
     setIsRunning(false);
+    const current = stateRef.current;
+    const activeUser = userRef.current;
 
     if (sessionType === 'focus') {
       audioService.playSoftMeow('happy');
       audioService.playChime(true);
 
-      // Trigger celebration confetti
+      const confettiColors =
+        current.themeProfile === 'hombre'
+          ? ['#3B82F6', '#10B981', '#F59E0B', '#94A3B8']
+          : ['#F472B6', '#FBBF24', '#A78BFA', '#34D399'];
+
       try {
         confetti({
-          particleCount: 100,
-          spread: 80,
-          origin: { y: 0.5 },
-          colors: ['#F472B6', '#FBBF24', '#A78BFA', '#34D399'],
+          particleCount: 90,
+          spread: 75,
+          origin: { y: 0.55 },
+          colors: confettiColors,
         });
       } catch {
         // ignore
       }
 
-      const today = getTodayDateString();
-      const current = stateRef.current;
+      const today = getTodayLocal();
       const newPomodorosTotal = current.completedPomodorosTotal + 1;
       const sessionMins = current.settings.focusDuration;
 
-      // Update daily stats & streak
-      const prevTodayStat = current.dailyHistory[today] || {
+      const prevTodayStat: DailyStat = current.dailyHistory[today] || {
         date: today,
         focusMinutes: 0,
         completedPomodoros: 0,
         completedTasks: 0,
+        goalReached: false,
+      };
+      const newTodayPomodoros = prevTodayStat.completedPomodoros + 1;
+      const reachedGoalNow =
+        !prevTodayStat.goalReached && newTodayPomodoros >= Math.max(1, current.dailyGoalPomodoros);
+      const nextTodayStat: DailyStat = {
+        ...prevTodayStat,
+        focusMinutes: prevTodayStat.focusMinutes + sessionMins,
+        completedPomodoros: newTodayPomodoros,
+        goalReached: newTodayPomodoros >= Math.max(1, current.dailyGoalPomodoros),
       };
 
       const updatedHistory = {
         ...current.dailyHistory,
-        [today]: {
-          ...prevTodayStat,
-          focusMinutes: prevTodayStat.focusMinutes + sessionMins,
-          completedPomodoros: prevTodayStat.completedPomodoros + 1,
-        },
+        [today]: nextTodayStat,
       };
 
-      // Streak logic
-      let newStreak = current.currentStreakDays;
-      if (current.lastActiveDate !== today) {
-        // If yesterday was last active date, increment streak, otherwise reset to 1
-        const yesterday = new Date();
-        yesterday.setDate(yesterday.getDate() - 1);
-        const yestStr = yesterday.toISOString().split('T')[0];
-        if (current.lastActiveDate === yestStr) {
-          newStreak += 1;
-        } else {
-          newStreak = 1;
-        }
-      }
-      const newBestStreak = Math.max(current.bestStreakDays, newStreak);
+      const streakAdvance = advanceStreakOnCompletion({
+        currentStreakDays: current.currentStreakDays,
+        bestStreakDays: current.bestStreakDays,
+        lastActiveDate: current.lastActiveDate,
+        streakFreezes: current.streakFreezes,
+        streakFrozenDates: current.streakFrozenDates,
+      });
 
-      // Task pomodoro counter increment if active task exists
+      if (streakAdvance.earnedFreeze) {
+        showToast('¡7 días seguidos! Ganaste +1 escudo protector de racha.', 'success');
+      } else if (reachedGoalNow) {
+        showToast(`¡Meta diaria alcanzada (${current.dailyGoalPomodoros} sesiones)!`, 'success');
+      }
+
+      let modifiedTask: Task | null = null;
       const updatedTasks = current.tasks.map((t) => {
         if (t.id === current.activeTaskId) {
-          return { ...t, completedFish: t.completedFish + 1 };
+          modifiedTask = { ...t, completedFish: t.completedFish + 1 };
+          return modifiedTask;
         }
         return t;
       });
 
+      const {
+        updatedCats,
+        updatedAchievements,
+        newlyUnlockedCat,
+        changedCats,
+        changedAchievements,
+      } = computeUnlockables(
+        current,
+        newPomodorosTotal,
+        current.completedTasksTotal,
+        streakAdvance.currentStreakDays,
+        updatedHistory
+      );
+
       const nextCycle = cycleCount + 1;
       setCycleCount(nextCycle);
 
-      // Update app state
       const nextState: AppState = {
         ...current,
         completedPomodorosTotal: newPomodorosTotal,
-        currentStreakDays: newStreak,
-        bestStreakDays: newBestStreak,
-        lastActiveDate: today,
+        currentStreakDays: streakAdvance.currentStreakDays,
+        bestStreakDays: streakAdvance.bestStreakDays,
+        lastActiveDate: streakAdvance.lastActiveDate,
+        streakFreezes: streakAdvance.streakFreezes,
         dailyHistory: updatedHistory,
         tasks: updatedTasks,
+        cats: updatedCats,
+        achievements: updatedAchievements,
       };
 
       setAppState(nextState);
-      StorageService.broadcastUpdate(nextState);
       StorageService.saveAutoBackup(nextState, `Sesión ${newPomodorosTotal} completada`);
 
-      // Check unlockable cats & achievements
-      checkUnlockables(newPomodorosTotal, nextState.completedTasksTotal, newStreak);
+      if (activeUser) {
+        updateUserProfileFields(activeUser.uid, {
+          completedPomodorosTotal: newPomodorosTotal,
+          currentStreakDays: streakAdvance.currentStreakDays,
+          bestStreakDays: streakAdvance.bestStreakDays,
+          lastActiveDate: streakAdvance.lastActiveDate,
+          streakFreezes: streakAdvance.streakFreezes,
+        }).catch(reportCloudError);
 
-      // Push notification
+        saveDailyStatToCloud(activeUser.uid, nextTodayStat, current.dailyGoalPomodoros).catch(
+          reportCloudError
+        );
+        if (modifiedTask) {
+          saveTaskToCloud(activeUser.uid, modifiedTask, false).catch(reportCloudError);
+        }
+        changedCats.forEach((c) => saveCatToCloud(activeUser.uid, c).catch(reportCloudError));
+        changedAchievements.forEach((a) =>
+          saveAchievementToCloud(activeUser.uid, a).catch(reportCloudError)
+        );
+      } else {
+        StorageService.broadcastUpdate(nextState);
+      }
+
+      if (newlyUnlockedCat) {
+        setUnlockedCatBanner(newlyUnlockedCat);
+      }
+
       if (current.settings.pushNotificationsEnabled && 'Notification' in window) {
         if (Notification.permission === 'granted') {
-          new Notification('🐾 ¡Pomodoro Felino Completado!', {
-            body: '¡Excelente trabajo! Has completado 25m de concentración. Tu michi está muy orgulloso.',
-            icon: '/favicon.ico',
+          new Notification('Sesión de enfoque completada', {
+            body: `Completaste ${sessionMins}m de concentración. Racha actual: ${streakAdvance.currentStreakDays} días.`,
           });
         }
       }
 
-      // Next session choice: Long break every 4 sessions, otherwise Short break
       const isLongBreak = nextCycle % current.settings.longBreakInterval === 0;
       const nextType: SessionType = isLongBreak ? 'longBreak' : 'shortBreak';
       setSessionType(nextType);
-      const nextDuration = isLongBreak
-        ? current.settings.longBreakDuration * 60
-        : current.settings.shortBreakDuration * 60;
-      setTimeLeft(nextDuration);
+      setTimeLeft(
+        isLongBreak
+          ? current.settings.longBreakDuration * 60
+          : current.settings.shortBreakDuration * 60
+      );
 
       if (current.settings.autoStartBreaks) {
         setIsRunning(true);
       }
     } else {
-      // Break session completed
       audioService.playSoftMeow('chirp');
       audioService.playChime(true);
 
-      if (stateRef.current.settings.pushNotificationsEnabled && 'Notification' in window) {
+      if (current.settings.pushNotificationsEnabled && 'Notification' in window) {
         if (Notification.permission === 'granted') {
-          new Notification('🍵 ¡Descanso terminado!', {
-            body: '¡Tu michi se ha estirado y está listo para otra sesión de enfoque!',
-            icon: '/favicon.ico',
+          new Notification('Descanso terminado', {
+            body: 'Listo para una nueva sesión de enfoque.',
           });
         }
       }
 
       setSessionType('focus');
-      const focusSecs = stateRef.current.settings.focusDuration * 60;
-      setTimeLeft(focusSecs);
+      setTimeLeft(current.settings.focusDuration * 60);
 
-      if (stateRef.current.settings.autoStartFocus) {
+      if (current.settings.autoStartFocus) {
         setIsRunning(true);
       }
     }
-  }, [sessionType, cycleCount, checkUnlockables]);
+  }, [sessionType, cycleCount, showToast, reportCloudError]);
 
   // Main Timer Tick Engine
   useEffect(() => {
@@ -342,25 +552,108 @@ export default function App() {
     } else if (timerRef.current) {
       clearInterval(timerRef.current);
     }
-
     return () => {
       if (timerRef.current) clearInterval(timerRef.current);
     };
   }, [isRunning, handleSessionComplete]);
 
-  // Keyboard Shortcuts Handler
+  // Handlers
+  const handleToggleDarkMode = useCallback(() => {
+    setAppState((prev) => {
+      const nextDark = !prev.darkMode;
+      if (userRef.current) {
+        updateUserProfileFields(userRef.current.uid, { darkMode: nextDark }).catch(reportCloudError);
+      }
+      return { ...prev, darkMode: nextDark };
+    });
+  }, [reportCloudError]);
+
+  const handleChangeThemeProfile = useCallback(
+    (profile: ThemeProfile) => {
+      setAppState((prev) => {
+        const next = { ...prev, themeProfile: profile };
+        if (userRef.current) {
+          updateUserProfileFields(userRef.current.uid, { themeProfile: profile }).catch(
+            reportCloudError
+          );
+        } else {
+          StorageService.broadcastUpdate(next);
+        }
+        return next;
+      });
+    },
+    [reportCloudError]
+  );
+
+  const handleChangeDailyGoal = useCallback(
+    (goal: number) => {
+      const safeGoal = Math.min(12, Math.max(1, Math.round(goal)));
+      setAppState((prev) => ({ ...prev, dailyGoalPomodoros: safeGoal }));
+      if (userRef.current) {
+        updateUserProfileFields(userRef.current.uid, { dailyGoalPomodoros: safeGoal }).catch(
+          reportCloudError
+        );
+      }
+    },
+    [reportCloudError]
+  );
+
+  const handleUpdateSettings = useCallback(
+    (settings: TimerSettings) => {
+      setAppState((prev) => ({ ...prev, settings }));
+      syncTimerToDuration(settings, sessionType);
+      if (userRef.current) {
+        updateUserProfileFields(userRef.current.uid, { settings }).catch(reportCloudError);
+      }
+    },
+    [syncTimerToDuration, sessionType, reportCloudError]
+  );
+
+  const handleUpdateShortcuts = useCallback(
+    (shortcuts: KeyboardShortcuts) => {
+      setAppState((prev) => ({ ...prev, shortcuts }));
+      if (userRef.current) {
+        updateUserProfileFields(userRef.current.uid, { shortcuts }).catch(reportCloudError);
+      }
+    },
+    [reportCloudError]
+  );
+
+  const handleSkipSession = useCallback(() => {
+    setIsRunning(false);
+    const s = stateRef.current.settings;
+    if (sessionType === 'focus') {
+      setSessionType('shortBreak');
+      setTimeLeft(s.shortBreakDuration * 60);
+    } else {
+      setSessionType('focus');
+      setTimeLeft(s.focusDuration * 60);
+    }
+  }, [sessionType]);
+
+  const handleResetTimer = useCallback(() => {
+    setIsRunning(false);
+    const s = stateRef.current.settings;
+    setTimeLeft(
+      {
+        focus: s.focusDuration * 60,
+        shortBreak: s.shortBreakDuration * 60,
+        longBreak: s.longBreakDuration * 60,
+      }[sessionType]
+    );
+  }, [sessionType]);
+
+  // Keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Do not trigger if typing in an input or textarea
       const target = e.target as HTMLElement;
       if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) {
         return;
       }
-
       const { shortcuts } = stateRef.current;
       const key = e.key === ' ' || e.code === 'Space' ? 'Space' : e.key.toLowerCase();
 
-      if (key === shortcuts.toggleTimer || (shortcuts.toggleTimer === 'Space' && (e.key === ' ' || e.code === 'Space'))) {
+      if (key === shortcuts.toggleTimer || (shortcuts.toggleTimer === 'Space' && e.code === 'Space')) {
         e.preventDefault();
         setIsRunning((prev) => !prev);
       } else if (key === shortcuts.skipSession) {
@@ -380,35 +673,9 @@ export default function App() {
         handleToggleDarkMode();
       }
     };
-
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
-
-  const handleToggleTimer = () => {
-    setIsRunning((prev) => !prev);
-  };
-
-  const handleSkipSession = () => {
-    setIsRunning(false);
-    if (sessionType === 'focus') {
-      setSessionType('shortBreak');
-      setTimeLeft(appState.settings.shortBreakDuration * 60);
-    } else {
-      setSessionType('focus');
-      setTimeLeft(appState.settings.focusDuration * 60);
-    }
-  };
-
-  const handleResetTimer = () => {
-    setIsRunning(false);
-    const duration = {
-      focus: appState.settings.focusDuration * 60,
-      shortBreak: appState.settings.shortBreakDuration * 60,
-      longBreak: appState.settings.longBreakDuration * 60,
-    }[sessionType];
-    setTimeLeft(duration);
-  };
+  }, [handleSkipSession, handleResetTimer, handleToggleDarkMode]);
 
   const handleAdjustTime = (deltaSeconds: number) => {
     setTimeLeft((prev) => Math.max(60, prev + deltaSeconds));
@@ -417,100 +684,191 @@ export default function App() {
   const handleSelectSessionType = (type: SessionType) => {
     setIsRunning(false);
     setSessionType(type);
-    const duration = {
-      focus: appState.settings.focusDuration * 60,
-      shortBreak: appState.settings.shortBreakDuration * 60,
-      longBreak: appState.settings.longBreakDuration * 60,
-    }[type];
-    setTimeLeft(duration);
-  };
-
-  const handleToggleDarkMode = () => {
-    setAppState((prev) => ({ ...prev, darkMode: !prev.darkMode }));
+    const s = appState.settings;
+    setTimeLeft(
+      {
+        focus: s.focusDuration * 60,
+        shortBreak: s.shortBreakDuration * 60,
+        longBreak: s.longBreakDuration * 60,
+      }[type]
+    );
   };
 
   const handleSelectCompanion = (catId: string) => {
     setAppState((prev) => {
       const next = { ...prev, activeCatId: catId };
-      StorageService.broadcastUpdate(next);
+      if (!userRef.current) StorageService.broadcastUpdate(next);
       return next;
     });
+    if (userRef.current) {
+      updateUserProfileFields(userRef.current.uid, { activeCatId: catId }).catch(reportCloudError);
+    }
     audioService.playSoftMeow('chirp');
   };
 
   const handleCatCreated = (newCat: CatAvatar) => {
+    const customCat: CatAvatar = { ...newCat, isCustom: true };
     setAppState((prev) => {
       const next = {
         ...prev,
-        cats: [newCat, ...prev.cats],
-        activeCatId: newCat.id,
+        cats: [customCat, ...prev.cats],
+        activeCatId: customCat.id,
       };
-      StorageService.broadcastUpdate(next);
+      if (!userRef.current) StorageService.broadcastUpdate(next);
       return next;
     });
+    if (userRef.current) {
+      saveCatToCloud(userRef.current.uid, customCat).catch(reportCloudError);
+      updateUserProfileFields(userRef.current.uid, { activeCatId: customCat.id }).catch(
+        reportCloudError
+      );
+    }
   };
 
-  // Task actions
-  const handleAddTask = (taskData: Omit<Task, 'id' | 'createdAt' | 'completedFish' | 'completed'>) => {
+  const handleDeleteCustomCat = (catId: string) => {
+    setAppState((prev) => {
+      const remaining = prev.cats.filter((c) => c.id !== catId);
+      const nextActive = prev.activeCatId === catId ? remaining[0]?.id || 'mochi' : prev.activeCatId;
+      const next = { ...prev, cats: remaining, activeCatId: nextActive };
+      if (!userRef.current) StorageService.broadcastUpdate(next);
+      return next;
+    });
+    if (userRef.current) {
+      deleteCustomCatFromCloud(userRef.current.uid, catId).catch(reportCloudError);
+      if (stateRef.current.activeCatId === catId) {
+        updateUserProfileFields(userRef.current.uid, { activeCatId: 'mochi' }).catch(
+          reportCloudError
+        );
+      }
+    }
+  };
+
+  const handleAddTask = (
+    taskData: Omit<Task, 'id' | 'createdAt' | 'completedFish' | 'completed'>
+  ) => {
     const newTask: Task = {
       ...taskData,
-      id: `task-${Date.now()}`,
+      id: `task_${Date.now()}`,
       completedFish: 0,
       completed: false,
       createdAt: Date.now(),
     };
+    const nextActiveId = appState.activeTaskId || newTask.id;
     setAppState((prev) => {
       const next = {
         ...prev,
         tasks: [newTask, ...prev.tasks],
-        activeTaskId: prev.activeTaskId ? prev.activeTaskId : newTask.id,
+        activeTaskId: prev.activeTaskId || newTask.id,
       };
-      StorageService.broadcastUpdate(next);
+      if (!userRef.current) StorageService.broadcastUpdate(next);
       return next;
     });
+    if (userRef.current) {
+      saveTaskToCloud(userRef.current.uid, newTask, true).catch(reportCloudError);
+      if (!appState.activeTaskId) {
+        updateUserProfileFields(userRef.current.uid, { activeTaskId: nextActiveId }).catch(
+          reportCloudError
+        );
+      }
+    }
   };
 
   const handleToggleCompleteTask = (taskId: string) => {
-    setAppState((prev) => {
-      let newlyCompleted = false;
-      const updatedTasks = prev.tasks.map((t) => {
-        if (t.id === taskId) {
-          const status = !t.completed;
-          if (status) newlyCompleted = true;
-          return { ...t, completed: status, completedAt: status ? Date.now() : undefined };
-        }
-        return t;
-      });
+    const current = stateRef.current;
+    const target = current.tasks.find((t) => t.id === taskId);
+    if (!target) return;
 
-      const newTotalTasks = newlyCompleted
-        ? prev.completedTasksTotal + 1
-        : Math.max(0, prev.completedTasksTotal - 1);
+    const nowCompleted = !target.completed;
+    const updatedTask: Task = {
+      ...target,
+      completed: nowCompleted,
+      completedAt: nowCompleted ? Date.now() : undefined,
+    };
+    const updatedTasks = current.tasks.map((t) => (t.id === taskId ? updatedTask : t));
+    const newTotalTasks = nowCompleted
+      ? current.completedTasksTotal + 1
+      : Math.max(0, current.completedTasksTotal - 1);
 
-      const next = {
-        ...prev,
-        tasks: updatedTasks,
-        completedTasksTotal: newTotalTasks,
-      };
-      StorageService.broadcastUpdate(next);
-      checkUnlockables(next.completedPomodorosTotal, newTotalTasks, next.currentStreakDays);
-      return next;
-    });
+    const today = getTodayLocal();
+    const prevToday = current.dailyHistory[today] || {
+      date: today,
+      focusMinutes: 0,
+      completedPomodoros: 0,
+      completedTasks: 0,
+      goalReached: false,
+    };
+    const nextTodayStat: DailyStat = {
+      ...prevToday,
+      completedTasks: Math.max(0, prevToday.completedTasks + (nowCompleted ? 1 : -1)),
+    };
+    const updatedHistory = { ...current.dailyHistory, [today]: nextTodayStat };
+
+    const { updatedCats, updatedAchievements, newlyUnlockedCat, changedCats, changedAchievements } =
+      computeUnlockables(
+        current,
+        current.completedPomodorosTotal,
+        newTotalTasks,
+        current.currentStreakDays,
+        updatedHistory
+      );
+
+    const nextState: AppState = {
+      ...current,
+      tasks: updatedTasks,
+      completedTasksTotal: newTotalTasks,
+      dailyHistory: updatedHistory,
+      cats: updatedCats,
+      achievements: updatedAchievements,
+    };
+
+    setAppState(nextState);
+    if (newlyUnlockedCat) setUnlockedCatBanner(newlyUnlockedCat);
+
+    if (userRef.current) {
+      saveTaskToCloud(userRef.current.uid, updatedTask, false).catch(reportCloudError);
+      saveDailyStatToCloud(userRef.current.uid, nextTodayStat, current.dailyGoalPomodoros).catch(
+        reportCloudError
+      );
+      updateUserProfileFields(userRef.current.uid, { completedTasksTotal: newTotalTasks }).catch(
+        reportCloudError
+      );
+      changedCats.forEach((c) => saveCatToCloud(userRef.current!.uid, c).catch(reportCloudError));
+      changedAchievements.forEach((a) =>
+        saveAchievementToCloud(userRef.current!.uid, a).catch(reportCloudError)
+      );
+    } else {
+      StorageService.broadcastUpdate(nextState);
+    }
   };
 
   const handleDeleteTask = (taskId: string) => {
+    const wasActive = appState.activeTaskId === taskId;
     setAppState((prev) => {
       const next = {
         ...prev,
         tasks: prev.tasks.filter((t) => t.id !== taskId),
         activeTaskId: prev.activeTaskId === taskId ? null : prev.activeTaskId,
       };
-      StorageService.broadcastUpdate(next);
+      if (!userRef.current) StorageService.broadcastUpdate(next);
       return next;
     });
+    if (userRef.current) {
+      deleteTaskFromCloud(userRef.current.uid, taskId).catch(reportCloudError);
+      if (wasActive) {
+        updateUserProfileFields(userRef.current.uid, { activeTaskId: null }).catch(
+          reportCloudError
+        );
+      }
+    }
   };
 
   const handleSelectActiveTask = (taskId: string) => {
     setAppState((prev) => ({ ...prev, activeTaskId: taskId }));
+    if (userRef.current) {
+      updateUserProfileFields(userRef.current.uid, { activeTaskId: taskId }).catch(
+        reportCloudError
+      );
+    }
     setActiveTab('timer');
     audioService.playSoftMeow('chirp');
   };
@@ -522,6 +880,14 @@ export default function App() {
     }
   };
 
+  const handleRestoreState = (restored: AppState) => {
+    setAppState(restored);
+    StorageService.saveStateLocally(restored);
+    if (userRef.current) {
+      pushFullSnapshotToCloud(userRef.current.uid, restored).catch(reportCloudError);
+    }
+  };
+
   const activeCat = appState.cats.find((c) => c.id === appState.activeCatId) || appState.cats[0];
   const activeTask = appState.tasks.find((t) => t.id === appState.activeTaskId) || null;
   const currentTotalDuration = {
@@ -530,155 +896,254 @@ export default function App() {
     longBreak: appState.settings.longBreakDuration * 60,
   }[sessionType];
 
-  return (
-    <div className="min-h-screen bg-[#FFF9F5] dark:bg-[#12151F] text-slate-800 dark:text-slate-100 flex flex-col font-sans transition-colors duration-300 pb-20 md:pb-8">
-      {/* ============================================================== */}
-      {/* TOP BAR CONTRACT: Zone 1 (Wordmark) - Zone 2 (Nav Links) - Zone 3 (Action) */}
-      {/* ============================================================== */}
-      <header className="sticky top-0 z-30 bg-[#FFF9F5]/90 dark:bg-[#12151F]/90 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800 px-4 sm:px-8 py-3.5 flex items-center justify-between gap-8">
-        {/* Zone 1: Brand Wordmark (Single text element) */}
-        <div className="flex items-center gap-2 text-lg sm:text-xl font-extrabold text-pink-600 dark:text-pink-400 whitespace-nowrap shrink-0 cursor-pointer" onClick={() => setActiveTab('timer')}>
-          <span>🐾</span>
-          <span className="font-outfit tracking-tight text-slate-900 dark:text-white">MichiFocus</span>
-        </div>
+  const streakEval = evaluateStreakStatus({
+    currentStreakDays: appState.currentStreakDays,
+    bestStreakDays: appState.bestStreakDays,
+    lastActiveDate: appState.lastActiveDate,
+    streakFreezes: appState.streakFreezes,
+    streakFrozenDates: appState.streakFrozenDates,
+    dailyHistory: appState.dailyHistory,
+  });
 
-        {/* Zone 2: 4 Single-line Nav Links with subtle active states */}
-        <nav className="hidden md:flex items-center gap-6 text-sm font-semibold">
-          <button
-            onClick={() => setActiveTab('timer')}
-            className={`whitespace-nowrap shrink-0 transition-colors ${
-              activeTab === 'timer'
-                ? 'text-pink-600 dark:text-pink-400 font-bold border-b-2 border-pink-500 pb-0.5'
-                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-            }`}
+  const unlockedCount = appState.cats.filter((c) => c.unlocked).length;
+  const navItems: { id: typeof activeTab; label: string; shortLabel: string; icon: typeof Clock }[] = [
+    { id: 'timer', label: 'Temporizador', shortLabel: 'Timer', icon: Clock },
+    { id: 'sanctuary', label: `Santuario (${unlockedCount})`, shortLabel: 'Santuario', icon: Heart },
+    { id: 'tasks', label: `Tareas (${appState.completedTasksTotal})`, shortLabel: 'Tareas', icon: ListTodo },
+    { id: 'stats', label: 'Estadísticas', shortLabel: 'Stats', icon: BarChart3 },
+  ];
+
+  return (
+    <div className="min-h-screen flex flex-col transition-colors duration-200 pb-20 md:pb-10">
+      {/* ============================================================== */}
+      {/* TOP HEADER BAR */}
+      {/* ============================================================== */}
+      <header
+        className="sticky top-0 z-30 backdrop-blur-md border-b px-3 sm:px-6 lg:px-8 py-3 flex items-center justify-between gap-3 sm:gap-6"
+        style={{
+          backgroundColor: 'var(--bg-header)',
+          borderColor: 'var(--border-subtle)',
+        }}
+      >
+        {/* Zone 1: Brand Wordmark */}
+        <button
+          type="button"
+          className="flex items-center gap-2 text-lg sm:text-xl font-extrabold whitespace-nowrap shrink-0"
+          style={{ color: 'var(--text-primary)' }}
+          onClick={() => setActiveTab('timer')}
+        >
+          <span
+            className="w-8 h-8 flex items-center justify-center text-base"
+            style={{
+              borderRadius: 'var(--radius-chip)',
+              backgroundColor: 'var(--accent-soft)',
+              color: 'var(--accent-text)',
+            }}
           >
-            Temporizador
-          </button>
-          <button
-            onClick={() => setActiveTab('sanctuary')}
-            className={`whitespace-nowrap shrink-0 transition-colors ${
-              activeTab === 'sanctuary'
-                ? 'text-pink-600 dark:text-pink-400 font-bold border-b-2 border-pink-500 pb-0.5'
-                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-            }`}
-          >
-            Santuario Michi ({appState.cats.filter((c) => c.unlocked).length})
-          </button>
-          <button
-            onClick={() => setActiveTab('tasks')}
-            className={`whitespace-nowrap shrink-0 transition-colors ${
-              activeTab === 'tasks'
-                ? 'text-pink-600 dark:text-pink-400 font-bold border-b-2 border-pink-500 pb-0.5'
-                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-            }`}
-          >
-            Tareas ({appState.completedTasksTotal} hechas)
-          </button>
-          <button
-            onClick={() => setActiveTab('stats')}
-            className={`whitespace-nowrap shrink-0 transition-colors ${
-              activeTab === 'stats'
-                ? 'text-pink-600 dark:text-pink-400 font-bold border-b-2 border-pink-500 pb-0.5'
-                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-            }`}
-          >
-            Estadísticas
-          </button>
+            {appState.themeProfile === 'hombre' ? 'M' : '🐾'}
+          </span>
+          <span className="tracking-tight">MichiFocus</span>
+        </button>
+
+        {/* Zone 2: Desktop Single-line Navigation */}
+        <nav className="hidden md:flex items-center gap-5 lg:gap-6 text-sm font-semibold">
+          {navItems.map((item) => {
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setActiveTab(item.id)}
+                className="whitespace-nowrap shrink-0 pb-0.5 transition-colors border-b-2"
+                style={{
+                  color: active ? 'var(--accent-text)' : 'var(--text-secondary)',
+                  borderColor: active ? 'var(--accent)' : 'transparent',
+                  fontWeight: active ? 700 : 600,
+                }}
+              >
+                {item.label}
+              </button>
+            );
+          })}
         </nav>
 
-        {/* Zone 3: Quick Action Affordances */}
-        <div className="flex items-center gap-2 shrink-0">
-          {/* Ambient Sound Trigger */}
+        {/* Zone 3: Quick Actions + Theme Switcher + Account */}
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          {/* Quick Mujer / Hombre Switcher */}
+          <div
+            className="hidden sm:flex items-center p-0.5 border"
+            style={{
+              backgroundColor: 'var(--bg-surface-muted)',
+              borderColor: 'var(--border-subtle)',
+              borderRadius: 'var(--radius-control)',
+            }}
+            title="Cambiar entre diseño Mujer y Hombre"
+          >
+            <button
+              type="button"
+              onClick={() => handleChangeThemeProfile('mujer')}
+              className="px-2 py-1 text-[11px] font-bold flex items-center gap-1 transition-colors whitespace-nowrap"
+              style={{
+                borderRadius: 'var(--radius-chip)',
+                backgroundColor: appState.themeProfile === 'mujer' ? 'var(--bg-surface)' : 'transparent',
+                color: appState.themeProfile === 'mujer' ? 'var(--accent-text)' : 'var(--text-muted)',
+              }}
+              aria-label="Diseño Mujer"
+            >
+              <Sparkles className="w-3 h-3" />
+              <span className="hidden xl:inline">Mujer</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleChangeThemeProfile('hombre')}
+              className="px-2 py-1 text-[11px] font-bold flex items-center gap-1 transition-colors whitespace-nowrap"
+              style={{
+                borderRadius: 'var(--radius-chip)',
+                backgroundColor: appState.themeProfile === 'hombre' ? 'var(--bg-surface)' : 'transparent',
+                color: appState.themeProfile === 'hombre' ? 'var(--accent-text)' : 'var(--text-muted)',
+              }}
+              aria-label="Diseño Hombre"
+            >
+              <Compass className="w-3 h-3" />
+              <span className="hidden xl:inline">Hombre</span>
+            </button>
+          </div>
+
           <button
+            type="button"
             onClick={() => setShowAmbientPanel(true)}
-            className="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:text-pink-600 dark:hover:text-pink-400 shadow-xs transition-colors"
-            title="Sonidos ambientales relajantes y maullidos"
+            className="mf-control p-2"
+            title="Sonidos ambientales y maullidos"
           >
             <Volume2 className="w-4 h-4" />
           </button>
 
-          {/* Cloud Sync Status Button */}
           <button
+            type="button"
             onClick={() => setShowCloudModal(true)}
-            className="px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 hover:border-indigo-400 flex items-center gap-1.5 shadow-xs transition-colors whitespace-nowrap"
-            title="Sincronización en la nube y copias de seguridad"
+            className="mf-control p-2 hidden sm:flex"
+            title="Nube y copias de seguridad"
           >
-            <Cloud className="w-3.5 h-3.5 text-indigo-500" />
-            <span className="hidden sm:inline">Nube</span>
-            {peerCount > 1 && (
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" title="Múltiples dispositivos conectados" />
-            )}
+            <Cloud className="w-4 h-4" style={{ color: cloudSynced ? 'var(--break-accent)' : 'var(--text-secondary)' }} />
           </button>
 
-          {/* Trophies Button */}
           <button
+            type="button"
             onClick={() => setShowAchievementsModal(true)}
-            className="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:text-amber-500 shadow-xs transition-colors"
-            title="Logros desbloqueables"
+            className="mf-control p-2 hidden sm:flex"
+            title="Logros"
           >
             <Trophy className="w-4 h-4" />
           </button>
 
-          {/* Shortcuts Button */}
           <button
+            type="button"
             onClick={() => setShowShortcutsModal(true)}
-            className="hidden sm:flex p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:text-purple-500 shadow-xs transition-colors"
+            className="mf-control p-2 hidden lg:flex"
             title="Atajos de teclado"
           >
             <Keyboard className="w-4 h-4" />
           </button>
 
-          {/* Settings Button */}
           <button
+            type="button"
             onClick={() => setShowSettingsModal(true)}
-            className="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white shadow-xs transition-colors"
-            title="Ajustes de tiempo y notificaciones"
+            className="mf-control p-2"
+            title="Ajustes y diseño"
           >
             <SettingsIcon className="w-4 h-4" />
           </button>
 
-          {/* Dark Mode Fast Toggle */}
           <button
+            type="button"
             onClick={handleToggleDarkMode}
-            className="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:text-amber-500 shadow-xs transition-colors"
-            title="Alternar Modo Noche Michi"
+            className="mf-control p-2"
+            title="Alternar modo oscuro"
           >
-            {appState.darkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
+            {appState.darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
           </button>
+
+          <AccountMenu
+            themeProfile={appState.themeProfile}
+            cloudSynced={cloudSynced}
+            onChangeThemeProfile={handleChangeThemeProfile}
+            onOpenCloudModal={() => setShowCloudModal(true)}
+          />
         </div>
       </header>
 
       {/* ============================================================== */}
-      {/* UNLOCKED CAT CELEBRATION BANNER */}
+      {/* TOAST / AUTH ERROR / UNLOCKED CAT BANNER */}
       {/* ============================================================== */}
+      {(toast || authError) && (
+        <div className="max-w-3xl w-full mx-auto px-4 pt-3">
+          <div
+            className="mf-surface px-4 py-2.5 flex items-center justify-between gap-3 text-xs font-semibold shadow-sm"
+            style={{
+              borderColor:
+                authError || toast?.tone === 'error'
+                  ? '#EF4444'
+                  : toast?.tone === 'warning'
+                  ? 'var(--streak-accent)'
+                  : toast?.tone === 'success'
+                  ? 'var(--break-accent)'
+                  : 'var(--accent)',
+              color: 'var(--text-primary)',
+            }}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              {authError || toast?.tone === 'error' || toast?.tone === 'warning' ? (
+                <AlertCircle className="w-4 h-4 shrink-0" style={{ color: toast?.tone === 'warning' ? 'var(--streak-accent)' : '#EF4444' }} />
+              ) : (
+                <Shield className="w-4 h-4 shrink-0" style={{ color: toast?.tone === 'success' ? 'var(--break-accent)' : 'var(--accent)' }} />
+              )}
+              <span>{authError || toast?.text}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                if (authError) clearAuthError();
+                setToast(null);
+              }}
+              className="p-1 opacity-70 hover:opacity-100 shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {unlockedCatBanner && (
-        <div className="bg-gradient-to-r from-pink-500 via-rose-400 to-amber-400 text-white px-4 py-3 shadow-md animate-in slide-in-from-top duration-300">
-          <div className="max-w-4xl mx-auto flex items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <span className="text-2xl animate-bounce">🎉</span>
-              <div>
-                <p className="text-sm font-black flex items-center gap-1.5">
-                  <span>¡Has desbloqueado un nuevo gatito!</span>
-                  <span className="underline">{unlockedCatBanner.name} ({unlockedCatBanner.title})</span>
-                </p>
-                <p className="text-xs opacity-90">
-                  {unlockedCatBanner.bio}
-                </p>
-              </div>
+        <div className="max-w-4xl w-full mx-auto px-4 pt-3">
+          <div
+            className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-md"
+            style={{
+              borderRadius: 'var(--radius-card)',
+              backgroundColor: 'var(--accent)',
+              color: 'var(--accent-contrast)',
+            }}
+          >
+            <div>
+              <p className="text-sm font-black">
+                Nuevo gatito desbloqueado: {unlockedCatBanner.name} ({unlockedCatBanner.title})
+              </p>
+              <p className="text-xs opacity-90 mt-0.5">{unlockedCatBanner.bio}</p>
             </div>
             <div className="flex items-center gap-2 shrink-0">
               <button
+                type="button"
                 onClick={() => {
                   handleSelectCompanion(unlockedCatBanner.id);
                   setUnlockedCatBanner(null);
                 }}
-                className="px-3 py-1.5 rounded-xl bg-white text-pink-600 font-bold text-xs shadow-xs hover:bg-pink-50 transition-colors whitespace-nowrap"
+                className="px-3 py-1.5 text-xs font-bold bg-white text-slate-900 rounded-lg whitespace-nowrap"
               >
-                Usar como compañero
+                Usar ahora
               </button>
               <button
+                type="button"
                 onClick={() => setUnlockedCatBanner(null)}
-                className="p-1 hover:opacity-75 text-white"
+                className="p-1 opacity-85 hover:opacity-100"
               >
                 ✕
               </button>
@@ -688,11 +1153,11 @@ export default function App() {
       )}
 
       {/* ============================================================== */}
-      {/* MAIN VIEWPORT CONTENT CONTAINER */}
+      {/* MAIN CONTENT */}
       {/* ============================================================== */}
       <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8">
         {activeTab === 'timer' && (
-          <div className="flex flex-col items-center animate-in fade-in duration-200">
+          <div className="flex flex-col items-center space-y-6">
             <TimerDisplay
               sessionType={sessionType}
               timeLeft={timeLeft}
@@ -701,7 +1166,11 @@ export default function App() {
               activeCat={activeCat}
               activeTask={activeTask}
               cycleCount={cycleCount}
-              onToggleTimer={handleToggleTimer}
+              focusDuration={appState.settings.focusDuration}
+              shortBreakDuration={appState.settings.shortBreakDuration}
+              longBreakDuration={appState.settings.longBreakDuration}
+              themeProfile={appState.themeProfile}
+              onToggleTimer={() => setIsRunning((prev) => !prev)}
               onSkipSession={handleSkipSession}
               onResetTimer={handleResetTimer}
               onAdjustTime={handleAdjustTime}
@@ -710,36 +1179,52 @@ export default function App() {
               onOpenTasksModal={() => setActiveTab('tasks')}
             />
 
-            {/* Quick Companion Switcher bar */}
-            <div className="w-full max-w-xl mt-8 pt-6 border-t border-slate-200/60 dark:border-slate-800 flex items-center justify-between gap-3 text-xs text-slate-500">
-              <span className="font-semibold flex items-center gap-1.5">
-                <span>Compañero activo:</span>
-                <span className="text-pink-600 dark:text-pink-400 font-bold">{activeCat.name}</span>
+            {/* Compact Weekly Streak Widget */}
+            <StreakWidget
+              variant="compact"
+              currentStreakDays={appState.currentStreakDays}
+              bestStreakDays={appState.bestStreakDays}
+              streakFreezes={appState.streakFreezes}
+              streakFrozenDates={appState.streakFrozenDates}
+              dailyGoalPomodoros={appState.dailyGoalPomodoros}
+              dailyHistory={appState.dailyHistory}
+              isAtRisk={streakEval.isAtRisk}
+              onOpenStats={() => setActiveTab('stats')}
+            />
+
+            {/* Subtle Companion Bar */}
+            <div
+              className="w-full max-w-xl pt-4 border-t flex items-center justify-between gap-3 text-xs"
+              style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}
+            >
+              <span>
+                Compañero: <strong style={{ color: 'var(--accent-text)' }}>{activeCat.name}</strong>
               </span>
               <button
+                type="button"
                 onClick={() => setActiveTab('sanctuary')}
-                className="text-pink-600 dark:text-pink-400 hover:underline font-bold"
+                className="font-bold hover:underline"
+                style={{ color: 'var(--accent-text)' }}
               >
-                Ver Santuario ({appState.cats.filter((c) => c.unlocked).length} disponibles) →
+                Ver santuario ({unlockedCount}) →
               </button>
             </div>
           </div>
         )}
 
         {activeTab === 'sanctuary' && (
-          <div className="animate-in fade-in duration-200">
-            <CatSanctuary
-              cats={appState.cats}
-              activeCatId={appState.activeCatId}
-              totalPomodoros={appState.completedPomodorosTotal}
-              onSelectCompanion={handleSelectCompanion}
-              onOpenUpload3DModal={() => setShowUpload3DModal(true)}
-            />
-          </div>
+          <CatSanctuary
+            cats={appState.cats}
+            activeCatId={appState.activeCatId}
+            totalPomodoros={appState.completedPomodorosTotal}
+            onSelectCompanion={handleSelectCompanion}
+            onDeleteCustomCat={handleDeleteCustomCat}
+            onOpenUploadPhotoModal={() => setShowUploadPhotoModal(true)}
+          />
         )}
 
         {activeTab === 'tasks' && (
-          <div className="animate-in fade-in duration-200 max-w-3xl mx-auto">
+          <div className="max-w-3xl mx-auto">
             <TaskManager
               tasks={appState.tasks}
               activeTaskId={appState.activeTaskId}
@@ -753,90 +1238,61 @@ export default function App() {
         )}
 
         {activeTab === 'stats' && (
-          <div className="animate-in fade-in duration-200">
-            <ProductivityStats
-              dailyHistory={appState.dailyHistory}
-              completedPomodorosTotal={appState.completedPomodorosTotal}
-              completedTasksTotal={appState.completedTasksTotal}
-              currentStreakDays={appState.currentStreakDays}
-              bestStreakDays={appState.bestStreakDays}
-              tasks={appState.tasks}
-            />
-          </div>
+          <ProductivityStats
+            dailyHistory={appState.dailyHistory}
+            completedPomodorosTotal={appState.completedPomodorosTotal}
+            completedTasksTotal={appState.completedTasksTotal}
+            currentStreakDays={appState.currentStreakDays}
+            bestStreakDays={appState.bestStreakDays}
+            streakFreezes={appState.streakFreezes}
+            streakFrozenDates={appState.streakFrozenDates}
+            dailyGoalPomodoros={appState.dailyGoalPomodoros}
+            isStreakAtRisk={streakEval.isAtRisk}
+            tasks={appState.tasks}
+          />
         )}
       </main>
 
       {/* ============================================================== */}
-      {/* MOBILE FIXED BOTTOM TAB BAR (Thumb Zone Navigation) */}
+      {/* MOBILE BOTTOM TAB BAR */}
       {/* ============================================================== */}
-      <div className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 grid grid-cols-4 items-center h-16 px-2">
-        <button
-          onClick={() => setActiveTab('timer')}
-          className={`flex flex-col items-center justify-center h-full transition-colors ${
-            activeTab === 'timer'
-              ? 'text-pink-600 dark:text-pink-400 font-bold'
-              : 'text-slate-400 dark:text-slate-500'
-          }`}
-        >
-          <Clock className="w-5 h-5" />
-          <span className="text-[10px] tracking-tight mt-1">Pomodoro</span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab('sanctuary')}
-          className={`flex flex-col items-center justify-center h-full transition-colors ${
-            activeTab === 'sanctuary'
-              ? 'text-pink-600 dark:text-pink-400 font-bold'
-              : 'text-slate-400 dark:text-slate-500'
-          }`}
-        >
-          <Heart className="w-5 h-5" />
-          <span className="text-[10px] tracking-tight mt-1">Santuario</span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab('tasks')}
-          className={`flex flex-col items-center justify-center h-full transition-colors ${
-            activeTab === 'tasks'
-              ? 'text-pink-600 dark:text-pink-400 font-bold'
-              : 'text-slate-400 dark:text-slate-500'
-          }`}
-        >
-          <ListTodo className="w-5 h-5" />
-          <span className="text-[10px] tracking-tight mt-1">Tareas</span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab('stats')}
-          className={`flex flex-col items-center justify-center h-full transition-colors ${
-            activeTab === 'stats'
-              ? 'text-pink-600 dark:text-pink-400 font-bold'
-              : 'text-slate-400 dark:text-slate-500'
-          }`}
-        >
-          <BarChart3 className="w-5 h-5" />
-          <span className="text-[10px] tracking-tight mt-1">Stats</span>
-        </button>
+      <div
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 backdrop-blur-md border-t grid grid-cols-4 items-center h-16 px-2"
+        style={{
+          backgroundColor: 'var(--bg-header)',
+          borderColor: 'var(--border-subtle)',
+        }}
+      >
+        {navItems.map((item) => {
+          const Icon = item.icon;
+          const active = activeTab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setActiveTab(item.id)}
+              className="flex flex-col items-center justify-center h-full transition-colors"
+              style={{ color: active ? 'var(--accent-text)' : 'var(--text-muted)' }}
+            >
+              <Icon className="w-5 h-5" />
+              <span className="text-[10px] font-semibold tracking-tight mt-1">{item.shortLabel}</span>
+            </button>
+          );
+        })}
       </div>
 
       {/* ============================================================== */}
       {/* MODALS */}
       {/* ============================================================== */}
-      {showAmbientPanel && (
-        <AmbientSoundPanel onClose={() => setShowAmbientPanel(false)} />
-      )}
+      {showAmbientPanel && <AmbientSoundPanel onClose={() => setShowAmbientPanel(false)} />}
 
       {showCloudModal && (
         <CloudSyncModal
           appState={appState}
           peerCount={peerCount}
-          onUpdateRoomCode={(newCode) => {
-            setAppState((prev) => ({ ...prev, roomCode: newCode }));
-          }}
-          onRestoreState={(restored) => {
-            setAppState(restored);
-            StorageService.saveStateLocally(restored);
-          }}
+          cloudSynced={cloudSynced}
+          onUpdateRoomCode={(newCode) => setAppState((prev) => ({ ...prev, roomCode: newCode }))}
+          onRestoreState={handleRestoreState}
           onClose={() => setShowCloudModal(false)}
         />
       )}
@@ -851,7 +1307,7 @@ export default function App() {
       {showShortcutsModal && (
         <ShortcutsModal
           shortcuts={appState.shortcuts}
-          onUpdateShortcuts={(shortcuts) => setAppState((prev) => ({ ...prev, shortcuts }))}
+          onUpdateShortcuts={handleUpdateShortcuts}
           onClose={() => setShowShortcutsModal(false)}
         />
       )}
@@ -860,16 +1316,21 @@ export default function App() {
         <SettingsModal
           settings={appState.settings}
           darkMode={appState.darkMode}
-          onUpdateSettings={(settings) => setAppState((prev) => ({ ...prev, settings }))}
+          themeProfile={appState.themeProfile}
+          dailyGoalPomodoros={appState.dailyGoalPomodoros}
+          streakFreezes={appState.streakFreezes}
+          onUpdateSettings={handleUpdateSettings}
           onToggleDarkMode={handleToggleDarkMode}
+          onChangeThemeProfile={handleChangeThemeProfile}
+          onChangeDailyGoal={handleChangeDailyGoal}
           onClose={() => setShowSettingsModal(false)}
         />
       )}
 
-      {showUpload3DModal && (
+      {showUploadPhotoModal && (
         <UploadCatPhotoModal
           onCatCreated={handleCatCreated}
-          onClose={() => setShowUpload3DModal(false)}
+          onClose={() => setShowUploadPhotoModal(false)}
         />
       )}
     </div>

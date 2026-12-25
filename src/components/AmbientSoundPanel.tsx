@@ -12,7 +12,7 @@ interface AmbientTrack {
 const TRACKS: AmbientTrack[] = [
   { id: 'purr', name: 'Ronroneo Felino', emoji: '🐱', description: 'Vibración rítmica calmante de 24Hz' },
   { id: 'rain', name: 'Lluvia en la Ventana', emoji: '🌧️', description: 'Gotas suaves y ruido rosa relajante' },
-  { id: 'cafe', name: 'Café Michi Lo-Fi', emoji: '☕', description: 'Calidez ambiental y murmullo tenue' },
+  { id: 'cafe', name: 'Café Lo-Fi', emoji: '☕', description: 'Calidez ambiental y murmullo tenue' },
   { id: 'night', name: 'Noche Estrellada', emoji: '🌌', description: 'Grillos lejanos bajo el cielo' },
   { id: 'fire', name: 'Chimenea Cálida', emoji: '🔥', description: 'Crepitar de leña y brasas suaves' },
   { id: 'breeze', name: 'Brisa del Jardín', emoji: '🍃', description: 'Viento susurrante entre las hojas' },
@@ -57,53 +57,54 @@ export const AmbientSoundPanel: React.FC<AmbientSoundPanelProps> = ({ onClose })
     audioService.setMasterVolume(vol);
   };
 
-  const testMeow = (variant: 'soft' | 'chirp' | 'happy') => {
-    audioService.playSoftMeow(variant);
-  };
-
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-lg w-full p-6 shadow-2xl relative overflow-hidden animate-in fade-in zoom-in-95 duration-200">
-        {/* Header */}
-        <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800">
+      <div className="mf-surface max-w-lg w-full p-6 shadow-2xl relative">
+        <div className="flex items-center justify-between pb-4 border-b" style={{ borderColor: 'var(--border-subtle)' }}>
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-pink-100 dark:bg-pink-950/60 text-pink-600 dark:text-pink-400 flex items-center justify-center">
+            <div
+              className="w-10 h-10 flex items-center justify-center"
+              style={{
+                borderRadius: 'var(--radius-chip)',
+                backgroundColor: 'var(--accent-soft)',
+                color: 'var(--accent-text)',
+              }}
+            >
               <Music className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="font-bold text-lg text-slate-900 dark:text-white">
-                Paisajes Sonoros Relajantes
+              <h3 className="font-bold text-lg" style={{ color: 'var(--text-primary)' }}>
+                Sonidos Ambientales
               </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Sintetizador acústico para máxima concentración
+              <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+                Mezclador acústico y maullidos suaves
               </p>
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-slate-900 dark:hover:text-white flex items-center justify-center"
+            className="mf-control w-8 h-8 flex items-center justify-center"
           >
             ✕
           </button>
         </div>
 
-        {/* Master Controls & Meow Tester */}
-        <div className="mt-4 p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 space-y-3">
+        <div className="mt-4 mf-surface-muted p-4 space-y-3">
           <div className="flex items-center justify-between gap-4">
             <div className="flex items-center gap-2">
               <button
+                type="button"
                 onClick={handleToggleMute}
-                className={`p-2 rounded-xl transition-colors ${
-                  isMuted
-                    ? 'bg-rose-100 dark:bg-rose-950 text-rose-600'
-                    : 'bg-white dark:bg-slate-700 text-slate-700 dark:text-slate-200 shadow-xs'
-                }`}
-                title={isMuted ? 'Desactivar silencio' : 'Silenciar todo'}
+                className="mf-control p-2"
+                style={{
+                  color: isMuted ? '#EF4444' : 'var(--text-primary)',
+                }}
               >
                 {isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
               </button>
-              <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                Volumen General: {Math.round(masterVol * 100)}%
+              <span className="text-xs font-semibold mf-timer-digits" style={{ color: 'var(--text-primary)' }}>
+                Volumen general: {Math.round(masterVol * 100)}%
               </span>
             </div>
 
@@ -114,34 +115,40 @@ export const AmbientSoundPanel: React.FC<AmbientSoundPanelProps> = ({ onClose })
               step="0.05"
               value={masterVol}
               onChange={(e) => handleMasterVolume(parseFloat(e.target.value))}
-              className="w-28 accent-pink-500 cursor-pointer"
+              className="w-28 cursor-pointer"
+              style={{ accentColor: 'var(--accent)' }}
             />
           </div>
 
-          {/* Test Soft Meow Buttons */}
-          <div className="pt-2 border-t border-slate-200/60 dark:border-slate-700/60 flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 flex items-center gap-1">
-              <Sparkles className="w-3.5 h-3.5 text-pink-500" />
-              Notificación con Maullido:
+          <div
+            className="pt-2 border-t flex items-center justify-between gap-2 flex-wrap"
+            style={{ borderColor: 'var(--border-subtle)' }}
+          >
+            <span className="text-xs font-semibold flex items-center gap-1.5" style={{ color: 'var(--text-secondary)' }}>
+              <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
+              Probar maullido:
             </span>
             <div className="flex items-center gap-1.5">
               <button
-                onClick={() => testMeow('soft')}
-                className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-white dark:bg-slate-700 text-pink-600 dark:text-pink-400 hover:bg-pink-50 shadow-xs transition-colors"
+                type="button"
+                onClick={() => audioService.playSoftMeow('soft')}
+                className="mf-control px-2.5 py-1 text-xs font-semibold"
+                style={{ color: 'var(--accent-text)' }}
               >
-                Miau Suave
+                Miau suave
               </button>
               <button
-                onClick={() => testMeow('chirp')}
-                className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-white dark:bg-slate-700 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 shadow-xs transition-colors"
+                type="button"
+                onClick={() => audioService.playSoftMeow('chirp')}
+                className="mf-control px-2.5 py-1 text-xs font-semibold"
+                style={{ color: 'var(--long-accent)' }}
               >
-                Prr-Miau!
+                Prr-Miau
               </button>
             </div>
           </div>
         </div>
 
-        {/* Ambient Sound Channels */}
         <div className="mt-4 space-y-2.5 max-h-72 overflow-y-auto pr-1">
           {TRACKS.map((track) => {
             const isActive = !!activeTracks[track.id];
@@ -150,19 +157,20 @@ export const AmbientSoundPanel: React.FC<AmbientSoundPanelProps> = ({ onClose })
             return (
               <div
                 key={track.id}
-                className={`p-3 rounded-2xl border transition-all flex items-center justify-between gap-3 ${
-                  isActive
-                    ? 'bg-pink-50/60 dark:bg-pink-950/20 border-pink-300 dark:border-pink-800'
-                    : 'bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-800'
-                }`}
+                className="p-3 border flex items-center justify-between gap-3 transition-colors"
+                style={{
+                  borderRadius: 'var(--radius-control)',
+                  backgroundColor: isActive ? 'var(--accent-soft)' : 'var(--bg-surface)',
+                  borderColor: isActive ? 'var(--accent)' : 'var(--border-subtle)',
+                }}
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <span className="text-2xl">{track.emoji}</span>
                   <div className="min-w-0">
-                    <p className="text-sm font-bold text-slate-800 dark:text-slate-200 truncate">
+                    <p className="text-sm font-bold truncate" style={{ color: 'var(--text-primary)' }}>
                       {track.name}
                     </p>
-                    <p className="text-[11px] text-slate-400 truncate">
+                    <p className="text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>
                       {track.description}
                     </p>
                   </div>
@@ -177,18 +185,20 @@ export const AmbientSoundPanel: React.FC<AmbientSoundPanelProps> = ({ onClose })
                       step="0.05"
                       value={currentVol}
                       onChange={(e) => handleVolumeChange(track.id, parseFloat(e.target.value))}
-                      className="w-16 sm:w-20 accent-pink-500 cursor-pointer"
-                      title="Volumen individual"
+                      className="w-16 sm:w-20 cursor-pointer"
+                      style={{ accentColor: 'var(--accent)' }}
                     />
                   )}
 
                   <button
+                    type="button"
                     onClick={() => toggleTrack(track.id)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                      isActive
-                        ? 'bg-pink-500 text-white shadow-xs'
-                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200'
-                    }`}
+                    className="px-3 py-1.5 text-xs font-bold transition-colors"
+                    style={{
+                      borderRadius: 'var(--radius-chip)',
+                      backgroundColor: isActive ? 'var(--accent)' : 'var(--bg-surface-muted)',
+                      color: isActive ? 'var(--accent-contrast)' : 'var(--text-secondary)',
+                    }}
                   >
                     {isActive ? 'Activo' : 'Activar'}
                   </button>
@@ -198,12 +208,8 @@ export const AmbientSoundPanel: React.FC<AmbientSoundPanelProps> = ({ onClose })
           })}
         </div>
 
-        {/* Footer */}
-        <div className="mt-5 pt-3 border-t border-slate-100 dark:border-slate-800 flex justify-end">
-          <button
-            onClick={onClose}
-            className="px-5 py-2 rounded-xl bg-slate-900 text-white dark:bg-white dark:text-slate-900 text-xs font-bold hover:opacity-90 transition-opacity"
-          >
+        <div className="mt-5 pt-3 border-t flex justify-end" style={{ borderColor: 'var(--border-subtle)' }}>
+          <button type="button" onClick={onClose} className="mf-btn-primary px-5 py-2 text-xs font-bold">
             Listo
           </button>
         </div>

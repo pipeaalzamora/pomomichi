@@ -1,6 +1,8 @@
 import React from 'react';
 import { DailyStat, Task } from '../types';
-import { Clock, Flame, Award, CheckCircle2, TrendingUp, Calendar, Zap } from 'lucide-react';
+import { getOffsetLocalDate, getTodayLocal } from '../services/streakService';
+import { StreakWidget } from './StreakWidget';
+import { Clock, Flame, Award, TrendingUp, Calendar, Zap, Shield } from 'lucide-react';
 
 interface ProductivityStatsProps {
   dailyHistory: Record<string, DailyStat>;
@@ -8,6 +10,10 @@ interface ProductivityStatsProps {
   completedTasksTotal: number;
   currentStreakDays: number;
   bestStreakDays: number;
+  streakFreezes: number;
+  streakFrozenDates: string[];
+  dailyGoalPomodoros: number;
+  isStreakAtRisk?: boolean;
   tasks: Task[];
 }
 
@@ -17,24 +23,28 @@ export const ProductivityStats: React.FC<ProductivityStatsProps> = ({
   completedTasksTotal,
   currentStreakDays,
   bestStreakDays,
+  streakFreezes,
+  streakFrozenDates,
+  dailyGoalPomodoros,
+  isStreakAtRisk = false,
   tasks,
 }) => {
-  // Calculate total focus minutes across all time
+  const todayStr = getTodayLocal();
   const totalFocusMinutes = Object.values(dailyHistory).reduce(
     (acc, cur) => acc + (cur.focusMinutes || 0),
     0
   );
 
-  // Compute last 7 days metrics
+  // Compute last 7 days using LOCAL calendar dates
   const last7Days: { label: string; date: string; minutes: number; count: number }[] = [];
   for (let i = 6; i >= 0; i--) {
-    const d = new Date();
-    d.setDate(d.getDate() - i);
-    const dateStr = d.toISOString().split('T')[0];
+    const dateStr = getOffsetLocalDate(-i);
+    const [y, m, dayNum] = dateStr.split('-').map(Number);
+    const d = new Date(y, m - 1, dayNum, 12, 0, 0);
     const dayLabel = d.toLocaleDateString('es-ES', { weekday: 'short' });
     const stat = dailyHistory[dateStr];
     last7Days.push({
-      label: dayLabel.toUpperCase(),
+      label: dayLabel.replace('.', '').toUpperCase(),
       date: dateStr,
       minutes: stat?.focusMinutes || 0,
       count: stat?.completedPomodoros || 0,
@@ -43,161 +53,174 @@ export const ProductivityStats: React.FC<ProductivityStatsProps> = ({
 
   const maxMinutesInWeek = Math.max(1, ...last7Days.map((d) => d.minutes));
 
-  // Compute 28-day activity heatmap grid (4 weeks of 7 days)
-  const heatmapDays: { date: string; count: number; level: number }[] = [];
+  // Compute 28-day activity heatmap using LOCAL calendar dates
+  const heatmapDays: { date: string; count: number; level: number; isFrozen: boolean; goalReached: boolean }[] = [];
   for (let i = 27; i >= 0; i--) {
-    const d = new Date();
-    d.setDate(d.getDate() - i);
-    const dateStr = d.toISOString().split('T')[0];
-    const count = dailyHistory[dateStr]?.completedPomodoros || 0;
+    const dateStr = getOffsetLocalDate(-i);
+    const stat = dailyHistory[dateStr];
+    const count = stat?.completedPomodoros || 0;
+    const isFrozen = (streakFrozenDates || []).includes(dateStr);
+    const goalReached = Boolean(stat?.goalReached || count >= Math.max(1, dailyGoalPomodoros));
     let level = 0;
     if (count >= 1 && count <= 2) level = 1;
     else if (count >= 3 && count <= 5) level = 2;
     else if (count > 5) level = 3;
-
-    heatmapDays.push({ date: dateStr, count, level });
+    heatmapDays.push({ date: dateStr, count, level, isFrozen, goalReached });
   }
 
-  // Category breakdown
-  const categoryCounts: Record<string, number> = {};
+  // Category breakdown (completed tasks)
+  const categoryTotals: Record<string, number> = {};
   tasks.forEach((t) => {
-    categoryCounts[t.category] = (categoryCounts[t.category] || 0) + (t.completed ? 1 : 0);
+    if (t.completed) {
+      categoryTotals[t.category] = (categoryTotals[t.category] || 0) + 1;
+    }
   });
+  const topCategories = Object.entries(categoryTotals).sort((a, b) => b[1] - a[1]);
 
-  // Feline Productivity Rank
   let rankTitle = 'Gatito Aprendiz';
-  let rankEmoji = '🐾';
-  if (completedPomodorosTotal >= 20) {
-    rankTitle = 'Emperador del Enfoque';
-    rankEmoji = '👑';
-  } else if (completedPomodorosTotal >= 10) {
-    rankTitle = 'Gran Sabio de Bigotes';
-    rankEmoji = '🧙‍♂️';
-  } else if (completedPomodorosTotal >= 5) {
-    rankTitle = 'Michi Concentrado';
-    rankEmoji = '⭐';
-  }
+  if (completedPomodorosTotal >= 20) rankTitle = 'Emperador del Enfoque';
+  else if (completedPomodorosTotal >= 10) rankTitle = 'Gran Sabio';
+  else if (completedPomodorosTotal >= 5) rankTitle = 'Michi Concentrado';
 
   return (
     <div className="w-full space-y-6">
       {/* Top 4 KPI Metrics Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* Metric 1: Total Focus Time */}
-        <div className="p-4 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-col justify-between">
-          <div className="flex items-center justify-between text-slate-400 dark:text-slate-500">
-            <span className="text-xs font-semibold">Tiempo de Enfoque</span>
-            <Clock className="w-4 h-4 text-pink-500" />
+        <div className="mf-surface p-4 flex flex-col justify-between">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
+              Tiempo de enfoque
+            </span>
+            <Clock className="w-4 h-4" style={{ color: 'var(--accent)' }} />
           </div>
           <div className="mt-3">
-            <div className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white font-mono tabular-nums">
+            <div className="text-2xl sm:text-3xl font-extrabold mf-timer-digits" style={{ color: 'var(--text-primary)' }}>
               {Math.floor(totalFocusMinutes / 60)}h {totalFocusMinutes % 60}m
             </div>
-            <span className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 block">
+            <span className="text-[11px] mt-1 block" style={{ color: 'var(--text-muted)' }}>
               Acumulado total
             </span>
           </div>
         </div>
 
-        {/* Metric 2: Completed Pomodoros */}
-        <div className="p-4 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-col justify-between">
-          <div className="flex items-center justify-between text-slate-400 dark:text-slate-500">
-            <span className="text-xs font-semibold">Sesiones Michi</span>
-            <Zap className="w-4 h-4 text-amber-500" />
+        <div className="mf-surface p-4 flex flex-col justify-between">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
+              Sesiones completadas
+            </span>
+            <Zap className="w-4 h-4" style={{ color: 'var(--break-accent)' }} />
           </div>
           <div className="mt-3">
-            <div className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white font-mono tabular-nums">
+            <div className="text-2xl sm:text-3xl font-extrabold mf-timer-digits" style={{ color: 'var(--text-primary)' }}>
               {completedPomodorosTotal}
             </div>
-            <span className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 block">
-              Pomodoros de 25m
+            <span className="text-[11px] mt-1 block" style={{ color: 'var(--text-muted)' }}>
+              Meta diaria: {dailyGoalPomodoros}
             </span>
           </div>
         </div>
 
-        {/* Metric 3: Current Streak */}
-        <div className="p-4 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-col justify-between">
-          <div className="flex items-center justify-between text-slate-400 dark:text-slate-500">
-            <span className="text-xs font-semibold">Racha Diaria</span>
-            <Flame className="w-4 h-4 text-orange-500" />
+        <div className="mf-surface p-4 flex flex-col justify-between">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
+              Racha actual
+            </span>
+            <Flame className="w-4 h-4" style={{ color: 'var(--streak-accent)' }} />
           </div>
           <div className="mt-3">
-            <div className="text-2xl sm:text-3xl font-extrabold text-orange-500 dark:text-orange-400 font-mono tabular-nums flex items-center gap-1.5">
+            <div className="text-2xl sm:text-3xl font-extrabold mf-timer-digits flex items-baseline gap-1.5" style={{ color: 'var(--streak-accent)' }}>
               <span>{currentStreakDays}</span>
-              <span className="text-base font-sans font-medium text-slate-500">días</span>
+              <span className="text-sm font-sans font-medium" style={{ color: 'var(--text-muted)' }}>
+                {currentStreakDays === 1 ? 'día' : 'días'}
+              </span>
             </div>
-            <span className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 block">
-              Récord: {bestStreakDays} días seguidos
+            <span className="text-[11px] mt-1 block" style={{ color: 'var(--text-muted)' }}>
+              Récord: {bestStreakDays} días
             </span>
           </div>
         </div>
 
-        {/* Metric 4: Tasks Done & Rank */}
-        <div className="p-4 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-col justify-between">
-          <div className="flex items-center justify-between text-slate-400 dark:text-slate-500">
-            <span className="text-xs font-semibold">Rango Felino</span>
-            <Award className="w-4 h-4 text-indigo-500" />
+        <div className="mf-surface p-4 flex flex-col justify-between">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
+              Rango actual
+            </span>
+            <Award className="w-4 h-4" style={{ color: 'var(--long-accent)' }} />
           </div>
           <div className="mt-3">
-            <div className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-1.5 truncate">
-              <span>{rankEmoji}</span>
-              <span className="truncate">{rankTitle}</span>
+            <div className="text-lg font-bold truncate" style={{ color: 'var(--text-primary)' }}>
+              {rankTitle}
             </div>
-            <span className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 block font-mono tabular-nums">
+            <span className="text-[11px] mt-1 block mf-timer-digits" style={{ color: 'var(--text-muted)' }}>
               {completedTasksTotal} tareas terminadas
             </span>
           </div>
         </div>
       </div>
 
+      {/* Expanded Streak Widget */}
+      <StreakWidget
+        variant="full"
+        currentStreakDays={currentStreakDays}
+        bestStreakDays={bestStreakDays}
+        streakFreezes={streakFreezes}
+        streakFrozenDates={streakFrozenDates}
+        dailyGoalPomodoros={dailyGoalPomodoros}
+        dailyHistory={dailyHistory}
+        isAtRisk={isStreakAtRisk}
+      />
+
       {/* 7-Day Focus Bar Chart */}
-      <div className="p-5 sm:p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs">
-        <div className="flex items-center justify-between mb-6">
+      <div className="mf-surface p-5 sm:p-6">
+        <div className="flex items-center justify-between gap-2 mb-6 flex-wrap">
           <div>
-            <h3 className="font-bold text-base text-slate-900 dark:text-white flex items-center gap-2">
-              <TrendingUp className="w-4 h-4 text-pink-500" />
-              <span>Actividad de los Últimos 7 Días</span>
+            <h3 className="font-bold text-base flex items-center gap-2" style={{ color: 'var(--text-primary)' }}>
+              <TrendingUp className="w-4 h-4" style={{ color: 'var(--accent)' }} />
+              <span>Actividad de los últimos 7 días</span>
             </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Minutos de enfoque registrados por día
+            <p className="text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>
+              Minutos de enfoque registrados en tu horario local
             </p>
           </div>
-          <span className="text-xs font-semibold text-slate-400 dark:text-slate-500">
+          <span className="text-xs font-semibold mf-timer-digits" style={{ color: 'var(--text-muted)' }}>
             Total semana: {last7Days.reduce((a, c) => a + c.minutes, 0)} min
           </span>
         </div>
 
-        {/* Bar Chart Container */}
-        <div className="h-44 flex items-end justify-between gap-2 sm:gap-4 pt-6 px-2">
+        <div className="h-44 flex items-end justify-between gap-2 sm:gap-4 pt-4 px-1">
           {last7Days.map((day) => {
-            const heightPercent = Math.max(8, (day.minutes / maxMinutesInWeek) * 100);
-            const isToday = day.date === new Date().toISOString().split('T')[0];
+            const heightPercent = day.minutes > 0 ? Math.max(10, (day.minutes / maxMinutesInWeek) * 100) : 4;
+            const isToday = day.date === todayStr;
 
             return (
               <div key={day.date} className="flex-1 flex flex-col items-center gap-2 h-full justify-end group">
-                {/* Tooltip value */}
-                <span className="text-[10px] font-mono tabular-nums text-slate-400 dark:text-slate-500 opacity-0 group-hover:opacity-100 transition-opacity">
+                <span
+                  className="text-[10px] mf-timer-digits opacity-0 group-hover:opacity-100 transition-opacity"
+                  style={{ color: 'var(--text-muted)' }}
+                >
                   {day.minutes}m
                 </span>
 
-                {/* Animated bar */}
-                <div className="w-full max-w-[42px] bg-slate-100 dark:bg-slate-800 rounded-xl relative overflow-hidden flex items-end h-full">
+                <div
+                  className="w-full max-w-[44px] h-full flex items-end overflow-hidden"
+                  style={{
+                    borderRadius: 'var(--radius-chip)',
+                    backgroundColor: 'var(--bg-surface-muted)',
+                  }}
+                >
                   <div
-                    style={{ height: `${heightPercent}%` }}
-                    className={`w-full rounded-xl transition-all duration-500 ${
-                      isToday
-                        ? 'bg-gradient-to-t from-pink-500 to-rose-400 shadow-xs'
-                        : 'bg-gradient-to-t from-pink-300 to-pink-200 dark:from-pink-900/60 dark:to-pink-700/60'
-                    }`}
+                    style={{
+                      height: `${heightPercent}%`,
+                      borderRadius: 'var(--radius-chip)',
+                      backgroundColor: day.minutes === 0 ? 'transparent' : isToday ? 'var(--accent)' : 'var(--accent-soft-border)',
+                    }}
+                    className="w-full transition-all duration-500"
                   />
                 </div>
 
-                {/* Day label */}
                 <span
-                  className={`text-[11px] font-semibold tracking-wider ${
-                    isToday
-                      ? 'text-pink-600 dark:text-pink-400 font-bold'
-                      : 'text-slate-500 dark:text-slate-400'
-                  }`}
+                  className="text-[11px] font-semibold tracking-wider"
+                  style={{ color: isToday ? 'var(--accent-text)' : 'var(--text-muted)' }}
                 >
                   {day.label}
                 </span>
@@ -207,49 +230,83 @@ export const ProductivityStats: React.FC<ProductivityStatsProps> = ({
         </div>
       </div>
 
-      {/* 28-Day Consistency Heatmap Grid */}
-      <div className="p-5 sm:p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs">
-        <div className="flex items-center justify-between mb-4">
+      {/* 28-Day Heatmap Grid */}
+      <div className="mf-surface p-5 sm:p-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
           <div>
-            <h3 className="font-bold text-base text-slate-900 dark:text-white flex items-center gap-2">
-              <Calendar className="w-4 h-4 text-emerald-500" />
-              <span>Mapa de Calor de Constancia (Últimas 4 Semanas)</span>
+            <h3 className="font-bold text-base flex items-center gap-2" style={{ color: 'var(--text-primary)' }}>
+              <Calendar className="w-4 h-4" style={{ color: 'var(--break-accent)' }} />
+              <span>Mapa de constancia (28 días)</span>
             </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Cada cuadro representa tu constancia diaria en el santuario
+            <p className="text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>
+              Sesiones por día y días protegidos con escudo de racha
             </p>
           </div>
-          <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
+          <div className="flex items-center gap-1.5 text-[11px]" style={{ color: 'var(--text-muted)' }}>
             <span>Menos</span>
-            <div className="w-2.5 h-2.5 rounded-xs bg-slate-100 dark:bg-slate-800" />
-            <div className="w-2.5 h-2.5 rounded-xs bg-pink-200 dark:bg-pink-900/60" />
-            <div className="w-2.5 h-2.5 rounded-xs bg-pink-400 dark:bg-pink-700" />
-            <div className="w-2.5 h-2.5 rounded-xs bg-pink-600 dark:bg-pink-500" />
+            <div className="w-2.5 h-2.5 rounded-xs" style={{ backgroundColor: 'var(--bg-surface-muted)' }} />
+            <div className="w-2.5 h-2.5 rounded-xs" style={{ backgroundColor: 'var(--accent-soft)' }} />
+            <div className="w-2.5 h-2.5 rounded-xs" style={{ backgroundColor: 'var(--accent-soft-border)' }} />
+            <div className="w-2.5 h-2.5 rounded-xs" style={{ backgroundColor: 'var(--accent)' }} />
             <span>Más</span>
           </div>
         </div>
 
-        {/* 4x7 grid */}
         <div className="grid grid-cols-7 sm:grid-cols-14 gap-2 pt-2">
           {heatmapDays.map((d) => {
-            const levelBg = {
-              0: 'bg-slate-100 dark:bg-slate-800/80 text-transparent',
-              1: 'bg-pink-200 dark:bg-pink-900/60 text-pink-700 dark:text-pink-200',
-              2: 'bg-pink-400 dark:bg-pink-600 text-white',
-              3: 'bg-pink-600 dark:bg-pink-500 text-white font-bold',
-            }[d.level];
+            let bg = 'var(--bg-surface-muted)';
+            let fg = 'var(--text-muted)';
+            let border = '1px solid transparent';
+
+            if (d.level === 1) {
+              bg = 'var(--accent-soft)';
+              fg = 'var(--accent-text)';
+            } else if (d.level === 2) {
+              bg = 'var(--accent-soft-border)';
+              fg = 'var(--text-primary)';
+            } else if (d.level === 3) {
+              bg = 'var(--accent)';
+              fg = 'var(--accent-contrast)';
+            } else if (d.isFrozen) {
+              bg = 'var(--long-soft)';
+              fg = 'var(--long-accent)';
+              border = '1px solid var(--border-strong)';
+            }
+
+            if (d.date === todayStr) {
+              border = '1.5px solid var(--accent)';
+            }
 
             return (
               <div
                 key={d.date}
-                className={`h-9 rounded-xl flex items-center justify-center text-xs font-mono tabular-nums transition-transform hover:scale-110 cursor-pointer ${levelBg}`}
-                title={`${d.date}: ${d.count} sesiones de pomodoro completadas`}
+                className="h-9 flex items-center justify-center text-xs mf-timer-digits font-semibold transition-transform hover:scale-105 cursor-pointer"
+                style={{
+                  borderRadius: 'var(--radius-chip)',
+                  backgroundColor: bg,
+                  color: fg,
+                  border,
+                }}
+                title={`${d.date}: ${d.count} sesiones${d.isFrozen ? ' (escudo usado)' : ''}${d.goalReached ? ' · Meta alcanzada' : ''}`}
               >
-                {d.count > 0 ? d.count : '·'}
+                {d.isFrozen && d.count === 0 ? <Shield className="w-3.5 h-3.5" /> : d.count > 0 ? d.count : '·'}
               </div>
             );
           })}
         </div>
+
+        {topCategories.length > 0 && (
+          <div className="mt-5 pt-4 border-t flex flex-wrap items-center gap-x-4 gap-y-2 text-xs" style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}>
+            <span className="font-bold" style={{ color: 'var(--text-primary)' }}>Por categoría:</span>
+            {topCategories.map(([cat, count], idx) => (
+              <span key={cat} className="inline-flex items-center gap-1.5">
+                {idx > 0 && <span style={{ color: 'var(--text-muted)' }}>·</span>}
+                <span>{cat}</span>
+                <span className="mf-timer-digits font-bold" style={{ color: 'var(--accent-text)' }}>{count}</span>
+              </span>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

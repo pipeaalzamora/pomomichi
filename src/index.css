@@ -1,17 +1,245 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* ============================================================================
+   DUAL THEME DESIGN SYSTEM: MUJER (Sakura Pastel) & HOMBRE (Grafito & Acero)
+   Full Light & Dark optical compensation
+   ============================================================================ */
+
+:root,
+[data-theme="mujer"] {
+  --bg-canvas: #FFF7F5;
+  --bg-canvas-accent: radial-gradient(circle at 18% 12%, rgba(244, 114, 182, 0.14), transparent 46%),
+                      radial-gradient(circle at 86% 8%, rgba(251, 191, 36, 0.10), transparent 42%);
+  --bg-surface: #FFFFFF;
+  --bg-surface-muted: #FDF2F4;
+  --bg-header: rgba(255, 247, 245, 0.92);
+  --border-subtle: #F2DCE1;
+  --border-strong: #E6BCC6;
+  --text-primary: #2D1E27;
+  --text-secondary: #6E5262;
+  --text-muted: #987B8B;
+
+  --accent: #DC4A7D;
+  --accent-hover: #C23869;
+  --accent-soft: #FCE7F0;
+  --accent-soft-border: #F5C2D7;
+  --accent-text: #B83161;
+  --accent-contrast: #FFFFFF;
+  --accent-shadow: rgba(220, 74, 125, 0.22);
+  --accent-glow: rgba(244, 114, 182, 0.30);
+
+  --break-accent: #1E9E7A;
+  --break-soft: #E6F7F1;
+  --break-glow: rgba(52, 211, 153, 0.28);
+
+  --long-accent: #7456C8;
+  --long-soft: #EFEBF9;
+  --long-glow: rgba(139, 92, 246, 0.26);
+
+  --streak-accent: #D96B27;
+  --streak-soft: #FEF1E6;
+  --streak-border: #F7D3B5;
+
+  --track-ring: #F5E1E6;
+  --radius-card: 1.5rem;
+  --radius-control: 1rem;
+  --radius-chip: 0.75rem;
+  --font-display: 'Outfit', 'Plus Jakarta Sans', system-ui, sans-serif;
+  --font-body: 'Plus Jakarta Sans', system-ui, sans-serif;
+  --font-timer: 'Outfit', 'Plus Jakarta Sans', sans-serif;
+  --timer-tracking: -0.02em;
+  --scroll-thumb: rgba(220, 74, 125, 0.28);
+  --scroll-thumb-hover: rgba(220, 74, 125, 0.48);
+}
+
+[data-theme="mujer"].dark {
+  --bg-canvas: #161017;
+  --bg-canvas-accent: radial-gradient(circle at 20% 10%, rgba(244, 114, 182, 0.12), transparent 45%),
+                      radial-gradient(circle at 85% 12%, rgba(167, 139, 250, 0.10), transparent 40%);
+  --bg-surface: #211823;
+  --bg-surface-muted: #2B202E;
+  --bg-header: rgba(22, 16, 23, 0.92);
+  --border-subtle: #38283B;
+  --border-strong: #4F3854;
+  --text-primary: #F8EEF5;
+  --text-secondary: #CBB2C3;
+  --text-muted: #987E91;
+
+  --accent: #F472B6;
+  --accent-hover: #F98AC5;
+  --accent-soft: rgba(244, 114, 182, 0.15);
+  --accent-soft-border: rgba(244, 114, 182, 0.35);
+  --accent-text: #F9A8D4;
+  --accent-contrast: #1F0E19;
+  --accent-shadow: rgba(244, 114, 182, 0.22);
+  --accent-glow: rgba(244, 114, 182, 0.20);
+
+  --break-accent: #34D399;
+  --break-soft: rgba(52, 211, 153, 0.14);
+  --break-glow: rgba(52, 211, 153, 0.18);
+
+  --long-accent: #A78BFA;
+  --long-soft: rgba(167, 139, 250, 0.15);
+  --long-glow: rgba(167, 139, 250, 0.18);
+
+  --streak-accent: #FB923C;
+  --streak-soft: rgba(251, 146, 60, 0.14);
+  --streak-border: rgba(251, 146, 60, 0.30);
+
+  --track-ring: #332436;
+  --scroll-thumb: rgba(244, 114, 182, 0.26);
+  --scroll-thumb-hover: rgba(244, 114, 182, 0.45);
+}
+
+[data-theme="hombre"] {
+  --bg-canvas: #F2F5F8;
+  --bg-canvas-accent: radial-gradient(circle at 12% 8%, rgba(37, 99, 235, 0.08), transparent 44%),
+                      radial-gradient(circle at 90% 14%, rgba(15, 118, 110, 0.07), transparent 40%);
+  --bg-surface: #FFFFFF;
+  --bg-surface-muted: #E9EEF5;
+  --bg-header: rgba(242, 245, 248, 0.94);
+  --border-subtle: #D7DFE9;
+  --border-strong: #B9C7D8;
+  --text-primary: #0F172A;
+  --text-secondary: #43536B;
+  --text-muted: #6E7F98;
+
+  --accent: #1D4ED8;
+  --accent-hover: #1E40AF;
+  --accent-soft: #E0EAFF;
+  --accent-soft-border: #B6CDFA;
+  --accent-text: #1E40AF;
+  --accent-contrast: #FFFFFF;
+  --accent-shadow: rgba(29, 78, 216, 0.22);
+  --accent-glow: rgba(37, 99, 235, 0.22);
+
+  --break-accent: #047857;
+  --break-soft: #DFF4EC;
+  --break-glow: rgba(5, 150, 105, 0.22);
+
+  --long-accent: #334155;
+  --long-soft: #E6EBF1;
+  --long-glow: rgba(51, 65, 85, 0.20);
+
+  --streak-accent: #B45309;
+  --streak-soft: #FEF3DC;
+  --streak-border: #F2CFA0;
+
+  --track-ring: #DCE4EE;
+  --radius-card: 1rem;
+  --radius-control: 0.75rem;
+  --radius-chip: 0.5rem;
+  --font-display: 'Plus Jakarta Sans', system-ui, sans-serif;
+  --font-body: 'Plus Jakarta Sans', system-ui, sans-serif;
+  --font-timer: 'JetBrains Mono', ui-monospace, monospace;
+  --timer-tracking: -0.04em;
+  --scroll-thumb: rgba(30, 64, 175, 0.25);
+  --scroll-thumb-hover: rgba(30, 64, 175, 0.45);
+}
+
+[data-theme="hombre"].dark {
+  --bg-canvas: #0B1018;
+  --bg-canvas-accent: radial-gradient(circle at 14% 10%, rgba(59, 130, 246, 0.11), transparent 44%),
+                      radial-gradient(circle at 86% 12%, rgba(16, 185, 129, 0.08), transparent 42%);
+  --bg-surface: #131B27;
+  --bg-surface-muted: #1B2636;
+  --bg-header: rgba(11, 16, 24, 0.94);
+  --border-subtle: #233044;
+  --border-strong: #32445E;
+  --text-primary: #F1F5F9;
+  --text-secondary: #9FB0C7;
+  --text-muted: #6C809C;
+
+  --accent: #3B82F6;
+  --accent-hover: #60A5FA;
+  --accent-soft: rgba(59, 130, 246, 0.16);
+  --accent-soft-border: rgba(59, 130, 246, 0.36);
+  --accent-text: #93C5FD;
+  --accent-contrast: #061326;
+  --accent-shadow: rgba(59, 130, 246, 0.24);
+  --accent-glow: rgba(59, 130, 246, 0.18);
+
+  --break-accent: #10B981;
+  --break-soft: rgba(16, 185, 129, 0.14);
+  --break-glow: rgba(16, 185, 129, 0.18);
+
+  --long-accent: #94A3B8;
+  --long-soft: rgba(148, 163, 184, 0.14);
+  --long-glow: rgba(148, 163, 184, 0.16);
+
+  --streak-accent: #F59E0B;
+  --streak-soft: rgba(245, 158, 11, 0.14);
+  --streak-border: rgba(245, 158, 11, 0.32);
+
+  --track-ring: #1E293B;
+  --scroll-thumb: rgba(148, 163, 184, 0.22);
+  --scroll-thumb-hover: rgba(148, 163, 184, 0.40);
+}
+
 @layer base {
   body {
-    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-family: var(--font-body);
+    background-color: var(--bg-canvas);
+    background-image: var(--bg-canvas-accent);
+    background-attachment: fixed;
+    color: var(--text-primary);
+    transition: background-color 220ms ease, color 220ms ease;
   }
-  
+
   h1, h2, h3, h4, h5, h6 {
-    font-family: 'Outfit', 'Plus Jakarta Sans', sans-serif;
+    font-family: var(--font-display);
   }
 }
 
-/* Custom smooth scrollbar for pastel theme */
+.mf-surface {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-card);
+  color: var(--text-primary);
+}
+
+.mf-surface-muted {
+  background-color: var(--bg-surface-muted);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+}
+
+.mf-control {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  color: var(--text-secondary);
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, transform 160ms ease;
+}
+
+.mf-control:hover {
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.mf-btn-primary {
+  background-color: var(--accent);
+  color: var(--accent-contrast);
+  border-radius: var(--radius-control);
+  box-shadow: 0 8px 20px -8px var(--accent-shadow);
+  transition: background-color 160ms ease, transform 160ms ease, opacity 160ms ease;
+}
+
+.mf-btn-primary:hover {
+  background-color: var(--accent-hover);
+}
+
+.mf-btn-primary:active {
+  transform: scale(0.98);
+}
+
+.mf-timer-digits {
+  font-family: var(--font-timer);
+  letter-spacing: var(--timer-tracking);
+  font-variant-numeric: tabular-nums;
+}
+
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
@@ -20,16 +248,9 @@
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(244, 114, 182, 0.25);
+  background: var(--scroll-thumb);
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(244, 114, 182, 0.45);
-}
-
-.dark ::-webkit-scrollbar-thumb {
-  background: rgba(147, 197, 253, 0.2);
-}
-.dark ::-webkit-scrollbar-thumb:hover {
-  background: rgba(147, 197, 253, 0.35);
+  background: var(--scroll-thumb-hover);
 }

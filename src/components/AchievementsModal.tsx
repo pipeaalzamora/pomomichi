@@ -15,34 +15,40 @@ export const AchievementsModal: React.FC<AchievementsModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-lg w-full p-6 shadow-2xl relative overflow-hidden animate-in fade-in zoom-in-95 duration-200 max-h-[85vh] overflow-y-auto">
-        {/* Header */}
-        <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800">
+      <div className="mf-surface max-w-lg w-full p-6 shadow-2xl relative max-h-[85vh] overflow-y-auto">
+        <div className="flex items-center justify-between pb-4 border-b" style={{ borderColor: 'var(--border-subtle)' }}>
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-amber-100 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+            <div
+              className="w-10 h-10 flex items-center justify-center"
+              style={{
+                borderRadius: 'var(--radius-chip)',
+                backgroundColor: 'var(--streak-soft)',
+                color: 'var(--streak-accent)',
+              }}
+            >
               <Trophy className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="font-bold text-lg text-slate-900 dark:text-white flex items-center gap-2">
-                <span>Logros Michi</span>
-                <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
-                  {unlockedCount} / {achievements.length}
+              <h3 className="font-bold text-lg flex items-center gap-2" style={{ color: 'var(--text-primary)' }}>
+                <span>Logros</span>
+                <span className="text-xs font-semibold mf-timer-digits" style={{ color: 'var(--text-muted)' }}>
+                  · {unlockedCount}/{achievements.length}
                 </span>
               </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Desbloquea medallas completando rachas y sesiones diarias
+              <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+                Desbloquea medallas completando rachas y sesiones
               </p>
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-slate-900 dark:hover:text-white flex items-center justify-center"
+            className="mf-control w-8 h-8 flex items-center justify-center"
           >
             ✕
           </button>
         </div>
 
-        {/* List of achievements */}
         <div className="mt-4 space-y-3">
           {achievements.map((ach) => {
             const percent = Math.min(100, Math.round((ach.progress / ach.maxProgress) * 100));
@@ -50,55 +56,59 @@ export const AchievementsModal: React.FC<AchievementsModalProps> = ({
             return (
               <div
                 key={ach.id}
-                className={`p-4 rounded-2xl border transition-all flex items-start gap-3.5 ${
-                  ach.unlocked
-                    ? 'bg-amber-50/50 dark:bg-amber-950/20 border-amber-200 dark:border-amber-800/60'
-                    : 'bg-slate-50/70 dark:bg-slate-800/40 border-slate-200 dark:border-slate-800'
-                }`}
+                className="p-4 border flex items-start gap-3.5"
+                style={{
+                  borderRadius: 'var(--radius-control)',
+                  backgroundColor: ach.unlocked ? 'var(--streak-soft)' : 'var(--bg-surface-muted)',
+                  borderColor: ach.unlocked ? 'var(--streak-border)' : 'var(--border-subtle)',
+                }}
               >
                 <div
-                  className={`w-11 h-11 rounded-2xl flex items-center justify-center text-xl shrink-0 ${
-                    ach.unlocked
-                      ? 'bg-amber-400 text-amber-950 shadow-sm shadow-amber-400/30'
-                      : 'bg-slate-200 dark:bg-slate-700 opacity-60'
-                  }`}
+                  className="w-11 h-11 flex items-center justify-center text-xl shrink-0"
+                  style={{
+                    borderRadius: 'var(--radius-chip)',
+                    backgroundColor: ach.unlocked ? 'var(--streak-accent)' : 'var(--bg-surface)',
+                    color: ach.unlocked ? '#FFFFFF' : 'var(--text-muted)',
+                  }}
                 >
-                  {ach.unlocked ? ach.icon : <Lock className="w-4 h-4 text-slate-500" />}
+                  {ach.unlocked ? ach.icon : <Lock className="w-4 h-4" />}
                 </div>
 
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-2">
-                    <h4
-                      className={`text-sm font-bold truncate ${
-                        ach.unlocked
-                          ? 'text-slate-900 dark:text-white'
-                          : 'text-slate-600 dark:text-slate-400'
-                      }`}
-                    >
+                    <h4 className="text-sm font-bold truncate" style={{ color: 'var(--text-primary)' }}>
                       {ach.title}
                     </h4>
                     {ach.unlocked ? (
-                      <span className="text-[11px] font-bold text-amber-600 dark:text-amber-400 flex items-center gap-1 shrink-0">
+                      <span
+                        className="text-[11px] font-bold flex items-center gap-1 shrink-0"
+                        style={{ color: 'var(--streak-accent)' }}
+                      >
                         <CheckCircle className="w-3.5 h-3.5" />
-                        ¡Desbloqueado!
+                        Hecho
                       </span>
                     ) : (
-                      <span className="text-[11px] font-mono tabular-nums text-slate-400 shrink-0">
-                        {ach.progress} / {ach.maxProgress}
+                      <span className="text-[11px] mf-timer-digits shrink-0" style={{ color: 'var(--text-muted)' }}>
+                        {ach.progress}/{ach.maxProgress}
                       </span>
                     )}
                   </div>
 
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                  <p className="text-xs mt-1" style={{ color: 'var(--text-secondary)' }}>
                     {ach.description}
                   </p>
 
-                  {/* Progress bar */}
                   {!ach.unlocked && (
-                    <div className="w-full bg-slate-200 dark:bg-slate-700 h-1.5 rounded-full mt-2 overflow-hidden">
+                    <div
+                      className="w-full h-1.5 rounded-full mt-2 overflow-hidden"
+                      style={{ backgroundColor: 'var(--track-ring)' }}
+                    >
                       <div
-                        className="bg-amber-500 h-full rounded-full transition-all duration-300"
-                        style={{ width: `${percent}%` }}
+                        className="h-full rounded-full transition-all duration-300"
+                        style={{
+                          width: `${percent}%`,
+                          backgroundColor: 'var(--streak-accent)',
+                        }}
                       />
                     </div>
                   )}
@@ -108,12 +118,8 @@ export const AchievementsModal: React.FC<AchievementsModalProps> = ({
           })}
         </div>
 
-        {/* Footer */}
-        <div className="mt-5 pt-3 border-t border-slate-100 dark:border-slate-800 flex justify-end">
-          <button
-            onClick={onClose}
-            className="px-5 py-2 rounded-xl bg-slate-900 text-white dark:bg-white dark:text-slate-900 text-xs font-bold hover:opacity-90 transition-opacity"
-          >
+        <div className="mt-5 pt-3 border-t flex justify-end" style={{ borderColor: 'var(--border-subtle)' }}>
+          <button type="button" onClick={onClose} className="mf-btn-primary px-5 py-2 text-xs font-bold">
             Cerrar
           </button>
         </div>

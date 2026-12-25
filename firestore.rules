@@ -1,0 +1,472 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core hardened helpers
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isDateId(id) {
+      return id is string && id.size() == 10 && id.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidSettings(s) {
+      return s is map
+        && s.keys().hasAll([
+          'focusDuration',
+          'shortBreakDuration',
+          'longBreakDuration',
+          'longBreakInterval',
+          'autoStartBreaks',
+          'autoStartFocus',
+          'soundVolume',
+          'ambientVolume',
+          'meowSoundType',
+          'pushNotificationsEnabled'
+        ])
+        && s.keys().hasOnly([
+          'focusDuration',
+          'shortBreakDuration',
+          'longBreakDuration',
+          'longBreakInterval',
+          'autoStartBreaks',
+          'autoStartFocus',
+          'soundVolume',
+          'ambientVolume',
+          'meowSoundType',
+          'pushNotificationsEnabled'
+        ])
+        && s.focusDuration is number && s.focusDuration >= 1 && s.focusDuration <= 120
+        && s.shortBreakDuration is number && s.shortBreakDuration >= 1 && s.shortBreakDuration <= 60
+        && s.longBreakDuration is number && s.longBreakDuration >= 1 && s.longBreakDuration <= 90
+        && s.longBreakInterval is number && s.longBreakInterval >= 1 && s.longBreakInterval <= 12
+        && s.autoStartBreaks is bool
+        && s.autoStartFocus is bool
+        && s.soundVolume is number && s.soundVolume >= 0 && s.soundVolume <= 1
+        && s.ambientVolume is number && s.ambientVolume >= 0 && s.ambientVolume <= 1
+        && s.meowSoundType in ['soft', 'chirp', 'purr', 'bell']
+        && s.pushNotificationsEnabled is bool;
+    }
+
+    function isValidShortcuts(k) {
+      return k is map
+        && k.keys().hasAll(['toggleTimer', 'skipSession', 'resetTimer', 'toggleMute', 'quickTask', 'toggleTheme'])
+        && k.keys().hasOnly(['toggleTimer', 'skipSession', 'resetTimer', 'toggleMute', 'quickTask', 'toggleTheme'])
+        && k.toggleTimer is string && k.toggleTimer.size() >= 1 && k.toggleTimer.size() <= 20
+        && k.skipSession is string && k.skipSession.size() >= 1 && k.skipSession.size() <= 20
+        && k.resetTimer is string && k.resetTimer.size() >= 1 && k.resetTimer.size() <= 20
+        && k.toggleMute is string && k.toggleMute.size() >= 1 && k.toggleMute.size() <= 20
+        && k.quickTask is string && k.quickTask.size() >= 1 && k.quickTask.size() <= 20
+        && k.toggleTheme is string && k.toggleTheme.size() >= 1 && k.toggleTheme.size() <= 20;
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'themeProfile',
+          'darkMode',
+          'activeCatId',
+          'completedPomodorosTotal',
+          'completedTasksTotal',
+          'currentStreakDays',
+          'bestStreakDays',
+          'lastActiveDate',
+          'streakFreezes',
+          'dailyGoalPomodoros',
+          'settings',
+          'shortcuts',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'displayName',
+          'photoURL',
+          'themeProfile',
+          'darkMode',
+          'activeCatId',
+          'activeTaskId',
+          'completedPomodorosTotal',
+          'completedTasksTotal',
+          'currentStreakDays',
+          'bestStreakDays',
+          'lastActiveDate',
+          'streakFreezes',
+          'streakFrozenDates',
+          'dailyGoalPomodoros',
+          'settings',
+          'shortcuts',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid
+        && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 100))
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 600))
+        && data.themeProfile in ['mujer', 'hombre']
+        && data.darkMode is bool
+        && isValidId(data.activeCatId)
+        && (!('activeTaskId' in data) || (data.activeTaskId is string && data.activeTaskId.size() <= 128))
+        && data.completedPomodorosTotal is number && data.completedPomodorosTotal >= 0 && data.completedPomodorosTotal <= 1000000
+        && data.completedTasksTotal is number && data.completedTasksTotal >= 0 && data.completedTasksTotal <= 1000000
+        && data.currentStreakDays is number && data.currentStreakDays >= 0 && data.currentStreakDays <= 100000
+        && data.bestStreakDays is number && data.bestStreakDays >= 0 && data.bestStreakDays <= 100000
+        && isDateId(data.lastActiveDate)
+        && data.streakFreezes is number && data.streakFreezes >= 0 && data.streakFreezes <= 5
+        && (!('streakFrozenDates' in data) || (data.streakFrozenDates is list && data.streakFrozenDates.size() <= 60 && (data.streakFrozenDates.size() == 0 || data.streakFrozenDates[0] is string)))
+        && data.dailyGoalPomodoros is number && data.dailyGoalPomodoros >= 1 && data.dailyGoalPomodoros <= 24
+        && isValidSettings(data.settings)
+        && isValidShortcuts(data.shortcuts)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPrivateInfo(data) {
+      return data.keys().hasAll(['ownerId', 'email', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'email', 'updatedAt'])
+        && data.ownerId is string && data.ownerId == request.auth.uid
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTask(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'title',
+          'estimatedFish',
+          'completedFish',
+          'completed',
+          'category',
+          'createdAtMs',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'title',
+          'estimatedFish',
+          'completedFish',
+          'completed',
+          'category',
+          'createdAtMs',
+          'completedAtMs',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.estimatedFish is number && data.estimatedFish >= 1 && data.estimatedFish <= 50
+        && data.completedFish is number && data.completedFish >= 0 && data.completedFish <= 500
+        && data.completed is bool
+        && data.category in ['Estudio', 'Trabajo', 'Lectura', 'Creatividad', 'Bienestar']
+        && data.createdAtMs is number && data.createdAtMs > 0
+        && (!('completedAtMs' in data) || (data.completedAtMs is number && data.completedAtMs > 0))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCatEntry(data) {
+      return data.keys().hasAll(['ownerId', 'catId', 'unlocked', 'isCustom', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ownerId',
+          'catId',
+          'unlocked',
+          'isCustom',
+          'name',
+          'title',
+          'bio',
+          'rarity',
+          'imageSrc',
+          'favoriteSnack',
+          'personality',
+          'pawPower',
+          'primaryColor',
+          'bgColor',
+          'badgeColor',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid
+        && isValidId(data.catId)
+        && data.unlocked is bool
+        && data.isCustom is bool
+        && (!('name' in data) || (data.name is string && data.name.size() <= 80))
+        && (!('title' in data) || (data.title is string && data.title.size() <= 100))
+        && (!('bio' in data) || (data.bio is string && data.bio.size() <= 400))
+        && (!('rarity' in data) || (data.rarity in ['Común', 'Adorable', 'Mágico', 'Legendario']))
+        && (!('imageSrc' in data) || (data.imageSrc is string && data.imageSrc.size() <= 350000))
+        && (!('favoriteSnack' in data) || (data.favoriteSnack is string && data.favoriteSnack.size() <= 120))
+        && (!('personality' in data) || (data.personality is string && data.personality.size() <= 160))
+        && (!('pawPower' in data) || (data.pawPower is string && data.pawPower.size() <= 160))
+        && (!('primaryColor' in data) || (data.primaryColor is string && data.primaryColor.size() <= 20))
+        && (!('bgColor' in data) || (data.bgColor is string && data.bgColor.size() <= 20))
+        && (!('badgeColor' in data) || (data.badgeColor is string && data.badgeColor.size() <= 20))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDailyStat(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'date',
+          'focusMinutes',
+          'completedPomodoros',
+          'completedTasks',
+          'goalReached',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'date',
+          'focusMinutes',
+          'completedPomodoros',
+          'completedTasks',
+          'goalReached',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid
+        && isDateId(data.date)
+        && data.focusMinutes is number && data.focusMinutes >= 0 && data.focusMinutes <= 1440
+        && data.completedPomodoros is number && data.completedPomodoros >= 0 && data.completedPomodoros <= 200
+        && data.completedTasks is number && data.completedTasks >= 0 && data.completedTasks <= 500
+        && data.goalReached is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAchievement(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'achievementId',
+          'progress',
+          'unlocked',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'achievementId',
+          'progress',
+          'unlocked',
+          'unlockedAtMs',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid
+        && isValidId(data.achievementId)
+        && data.progress is number && data.progress >= 0 && data.progress <= 100000
+        && data.unlocked is bool
+        && (!('unlockedAtMs' in data) || (data.unlockedAtMs is number && data.unlockedAtMs > 0))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // User profile root document (no PII)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName',
+          'photoURL',
+          'themeProfile',
+          'darkMode',
+          'activeCatId',
+          'activeTaskId',
+          'completedPomodorosTotal',
+          'completedTasksTotal',
+          'currentStreakDays',
+          'bestStreakDays',
+          'lastActiveDate',
+          'streakFreezes',
+          'streakFrozenDates',
+          'dailyGoalPomodoros',
+          'settings',
+          'shortcuts',
+          'updatedAt'
+        ]);
+      allow delete: if isValidId(userId) && isOwner(userId);
+
+      // Isolated PII subcollection
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && isOwner(userId);
+        allow create: if isValidId(userId)
+          && isValidId(docId)
+          && docId == 'info'
+          && isOwner(userId)
+          && isValidPrivateInfo(incoming())
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId)
+          && isValidId(docId)
+          && docId == 'info'
+          && isOwner(userId)
+          && isValidPrivateInfo(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(docId) && isOwner(userId);
+      }
+
+      // Tasks subcollection
+      match /tasks/{taskId} {
+        allow get: if isValidId(userId) && isValidId(taskId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(taskId)
+          && isOwner(userId)
+          && isValidTask(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(userId));
+        allow update: if isValidId(userId)
+          && isValidId(taskId)
+          && isOwner(userId)
+          && isValidTask(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().createdAtMs == existing().createdAtMs
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title',
+            'estimatedFish',
+            'completedFish',
+            'completed',
+            'category',
+            'completedAtMs',
+            'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(taskId) && isOwner(userId);
+      }
+
+      // Cat companions subcollection
+      match /cats/{catId} {
+        allow get: if isValidId(userId) && isValidId(catId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(catId)
+          && isOwner(userId)
+          && isValidCatEntry(incoming())
+          && incoming().catId == catId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(userId));
+        allow update: if isValidId(userId)
+          && isValidId(catId)
+          && isOwner(userId)
+          && isValidCatEntry(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().catId == existing().catId
+          && incoming().isCustom == existing().isCustom
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'unlocked',
+            'name',
+            'title',
+            'bio',
+            'rarity',
+            'imageSrc',
+            'favoriteSnack',
+            'personality',
+            'pawPower',
+            'primaryColor',
+            'bgColor',
+            'badgeColor',
+            'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(catId) && isOwner(userId);
+      }
+
+      // Daily stats subcollection (streak & heatmap records)
+      match /dailyStats/{dateId} {
+        allow get: if isValidId(userId) && isDateId(dateId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isDateId(dateId)
+          && isOwner(userId)
+          && isValidDailyStat(incoming())
+          && incoming().date == dateId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(userId));
+        allow update: if isValidId(userId)
+          && isDateId(dateId)
+          && isOwner(userId)
+          && isValidDailyStat(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().date == existing().date
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'focusMinutes',
+            'completedPomodoros',
+            'completedTasks',
+            'goalReached',
+            'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isDateId(dateId) && isOwner(userId);
+      }
+
+      // Achievements subcollection
+      match /achievements/{achievementId} {
+        allow get: if isValidId(userId) && isValidId(achievementId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(achievementId)
+          && isOwner(userId)
+          && isValidAchievement(incoming())
+          && incoming().achievementId == achievementId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(userId));
+        allow update: if isValidId(userId)
+          && isValidId(achievementId)
+          && isOwner(userId)
+          && isValidAchievement(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().achievementId == existing().achievementId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'progress',
+            'unlocked',
+            'unlockedAtMs',
+            'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(achievementId) && isOwner(userId);
+      }
+    }
+  }
+}

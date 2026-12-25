@@ -54,22 +54,31 @@ export const CatAvatarRenderer: React.FC<CatAvatarRendererProps> = ({
     >
       {/* Floating Petting Heart Reaction */}
       {heartAnim && (
-        <div className="absolute -top-6 animate-bounce text-pink-500 z-30 pointer-events-none drop-shadow-md">
-          <Heart className="w-6 h-6 fill-current animate-ping" />
+        <div
+          className="absolute -top-6 animate-bounce z-30 pointer-events-none drop-shadow-md"
+          style={{ color: 'var(--accent)' }}
+        >
+          <Heart className="w-6 h-6 fill-current" />
         </div>
       )}
 
       {/* Mood indicator badge if hero */}
       {size === 'hero' && mood === 'focusing' && (
-        <div className="absolute top-2 right-2 bg-indigo-500/90 text-white text-[11px] font-semibold px-2.5 py-1 rounded-full shadow-sm flex items-center gap-1 z-20 backdrop-blur-sm">
-          <Sparkles className="w-3 h-3 animate-spin" />
+        <div
+          className="absolute top-2 right-2 text-[11px] font-semibold px-2.5 py-1 rounded-full shadow-sm flex items-center gap-1 z-20 backdrop-blur-sm"
+          style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-contrast)' }}
+        >
+          <Sparkles className="w-3 h-3" />
           <span>Enfocado</span>
         </div>
       )}
 
       {size === 'hero' && mood === 'sleeping' && (
-        <div className="absolute top-2 right-2 bg-emerald-500/90 text-white text-[11px] font-semibold px-2.5 py-1 rounded-full shadow-sm flex items-center gap-1 z-20 backdrop-blur-sm animate-pulse">
-          <span>Zzz... Descanso</span>
+        <div
+          className="absolute top-2 right-2 text-white text-[11px] font-semibold px-2.5 py-1 rounded-full shadow-sm flex items-center gap-1 z-20 backdrop-blur-sm"
+          style={{ backgroundColor: 'var(--break-accent)' }}
+        >
+          <span>Descanso</span>
         </div>
       )}
 

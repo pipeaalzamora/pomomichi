@@ -1,5 +1,7 @@
 export type SessionType = 'focus' | 'shortBreak' | 'longBreak';
 
+export type ThemeProfile = 'mujer' | 'hombre';
+
 export type CatRarity = 'Común' | 'Adorable' | 'Mágico' | 'Legendario';
 
 export interface CatAvatar {
@@ -9,6 +11,7 @@ export interface CatAvatar {
   bio: string;
   rarity: CatRarity;
   unlocked: boolean;
+  isCustom?: boolean;
   unlockRequirement: {
     type: 'pomodoros' | 'streak' | 'night' | 'tasks';
     value: number;
@@ -51,10 +54,11 @@ export interface Achievement {
 }
 
 export interface DailyStat {
-  date: string; // YYYY-MM-DD
+  date: string; // YYYY-MM-DD (local calendar date)
   focusMinutes: number;
   completedPomodoros: number;
   completedTasks: number;
+  goalReached?: boolean;
 }
 
 export interface KeyboardShortcuts {
@@ -87,6 +91,9 @@ export interface AppState {
   currentStreakDays: number;
   bestStreakDays: number;
   lastActiveDate: string; // YYYY-MM-DD
+  streakFreezes: number; // 0..3 available shields
+  streakFrozenDates: string[]; // YYYY-MM-DD protected dates
+  dailyGoalPomodoros: number; // daily target sessions
   dailyHistory: Record<string, DailyStat>;
   tasks: Task[];
   activeTaskId: string | null;
@@ -95,4 +102,5 @@ export interface AppState {
   settings: TimerSettings;
   shortcuts: KeyboardShortcuts;
   darkMode: boolean;
+  themeProfile: ThemeProfile;
 }

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Task, TaskCategory } from '../types';
-import { CheckCircle2, Circle, Plus, Trash2, Play, Flame, Filter, Calendar } from 'lucide-react';
+import { CheckCircle2, Circle, Plus, Trash2, Play, Target } from 'lucide-react';
 import { audioService } from '../services/audioSynthesizer';
 
 interface TaskManagerProps {
@@ -50,80 +50,97 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
   const pendingCount = tasks.filter((t) => !t.completed).length;
 
   return (
-    <div className="w-full">
-      {/* Global Completed Tasks Progress Hero Card */}
-      <div className="p-5 rounded-3xl bg-gradient-to-r from-pink-500/10 via-orange-500/10 to-amber-500/10 border border-pink-200/60 dark:border-pink-900/40 mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div className="w-full space-y-5">
+      {/* Global Completed Tasks Hero Card */}
+      <div
+        className="p-5 border flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+        style={{
+          borderRadius: 'var(--radius-card)',
+          backgroundColor: 'var(--accent-soft)',
+          borderColor: 'var(--accent-soft-border)',
+        }}
+      >
         <div className="flex items-center gap-4">
-          <div className="w-12 h-12 rounded-2xl bg-pink-500 text-white flex items-center justify-center font-bold text-xl shadow-md shadow-pink-500/20 shrink-0">
-            🎯
+          <div
+            className="w-12 h-12 flex items-center justify-center shrink-0"
+            style={{
+              borderRadius: 'var(--radius-control)',
+              backgroundColor: 'var(--accent)',
+              color: 'var(--accent-contrast)',
+            }}
+          >
+            <Target className="w-6 h-6" />
           </div>
           <div>
-            <span className="text-xs font-bold text-pink-600 dark:text-pink-400 uppercase tracking-wider block">
-              Contador Global de Progreso
+            <span
+              className="text-xs font-bold uppercase tracking-wider block"
+              style={{ color: 'var(--accent-text)' }}
+            >
+              Contador global de progreso
             </span>
-            <h3 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white mt-0.5">
-              <span className="font-mono tabular-nums">{completedTasksTotal}</span> tareas completadas
+            <h3 className="text-xl sm:text-2xl font-black mt-0.5" style={{ color: 'var(--text-primary)' }}>
+              <span className="mf-timer-digits">{completedTasksTotal}</span> tareas completadas
             </h3>
-            <p className="text-xs text-slate-600 dark:text-slate-400">
+            <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
               {pendingCount === 0
-                ? '¡Todas las tareas al día! Agrega una nueva para continuar enfocándote.'
-                : `Tienes ${pendingCount} tareas activas en cola.`}
+                ? 'Todas las tareas al día. Agrega una nueva para empezar.'
+                : `${pendingCount} ${pendingCount === 1 ? 'tarea activa' : 'tareas activas'} en cola.`}
             </p>
           </div>
         </div>
 
-        {/* Quick Filter tabs */}
-        <div className="flex items-center gap-1 p-1 bg-white/80 dark:bg-slate-900/80 rounded-xl border border-slate-200/80 dark:border-slate-800 self-start sm:self-auto">
-          <button
-            onClick={() => setFilter('all')}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
-              filter === 'all'
-                ? 'bg-pink-500 text-white shadow-xs'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-            }`}
-          >
-            Todas ({tasks.length})
-          </button>
-          <button
-            onClick={() => setFilter('pending')}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
-              filter === 'pending'
-                ? 'bg-pink-500 text-white shadow-xs'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-            }`}
-          >
-            Pendientes ({pendingCount})
-          </button>
-          <button
-            onClick={() => setFilter('completed')}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
-              filter === 'completed'
-                ? 'bg-pink-500 text-white shadow-xs'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-            }`}
-          >
-            Completadas
-          </button>
+        <div
+          className="flex items-center gap-1 p-1 border self-start sm:self-auto"
+          style={{
+            backgroundColor: 'var(--bg-surface)',
+            borderColor: 'var(--border-subtle)',
+            borderRadius: 'var(--radius-control)',
+          }}
+        >
+          {(
+            [
+              { id: 'all', label: `Todas (${tasks.length})` },
+              { id: 'pending', label: `Pendientes (${pendingCount})` },
+              { id: 'completed', label: 'Hechas' },
+            ] as const
+          ).map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setFilter(item.id)}
+              className="px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap"
+              style={{
+                borderRadius: 'var(--radius-chip)',
+                backgroundColor: filter === item.id ? 'var(--accent)' : 'transparent',
+                color: filter === item.id ? 'var(--accent-contrast)' : 'var(--text-secondary)',
+              }}
+            >
+              {item.label}
+            </button>
+          ))}
         </div>
       </div>
 
       {/* Add New Task Form */}
-      <form
-        onSubmit={handleSubmit}
-        className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs mb-6 space-y-3"
-      >
+      <form onSubmit={handleSubmit} className="mf-surface p-4 space-y-3 shadow-xs">
         <div className="flex items-center gap-2">
           <input
             type="text"
             value={newTitle}
             onChange={(e) => setNewTitle(e.target.value)}
-            placeholder="¿En qué te gustaría enfocarte hoy con tu michi?..."
-            className="flex-1 px-4 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-pink-400"
+            placeholder="¿En qué te vas a enfocar en la próxima sesión?"
+            className="flex-1 px-4 py-2.5 text-sm border focus:outline-none"
+            style={{
+              borderRadius: 'var(--radius-control)',
+              backgroundColor: 'var(--bg-surface-muted)',
+              borderColor: 'var(--border-subtle)',
+              color: 'var(--text-primary)',
+            }}
           />
           <button
             type="submit"
             disabled={!newTitle.trim()}
-            className="px-5 py-2.5 rounded-xl bg-pink-500 hover:bg-pink-600 disabled:opacity-40 text-white font-bold text-sm flex items-center gap-2 transition-all shadow-sm shadow-pink-500/20 whitespace-nowrap shrink-0"
+            className="mf-btn-primary px-5 py-2.5 disabled:opacity-40 font-bold text-sm flex items-center gap-1.5 whitespace-nowrap shrink-0"
           >
             <Plus className="w-4 h-4" />
             <span>Agregar</span>
@@ -131,9 +148,8 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-          {/* Category Chips */}
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-            <span className="text-[11px] font-semibold text-slate-400 dark:text-slate-500 mr-1">
+            <span className="text-[11px] font-semibold mr-1" style={{ color: 'var(--text-muted)' }}>
               Categoría:
             </span>
             {categories.map((cat) => (
@@ -141,39 +157,37 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
                 type="button"
                 key={cat}
                 onClick={() => setCategory(cat)}
-                className={`px-2.5 py-1 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
-                  category === cat
-                    ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
-                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200'
-                }`}
+                className="px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap"
+                style={{
+                  borderRadius: 'var(--radius-chip)',
+                  backgroundColor: category === cat ? 'var(--text-primary)' : 'var(--bg-surface-muted)',
+                  color: category === cat ? 'var(--bg-surface)' : 'var(--text-secondary)',
+                }}
               >
                 {cat}
               </button>
             ))}
           </div>
 
-          {/* Estimated Pomodoros selector */}
-          <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
-            <span>Estimado:</span>
+          <div className="flex items-center gap-2 text-xs" style={{ color: 'var(--text-secondary)' }}>
+            <span>Sesiones:</span>
             <div className="flex items-center gap-1">
               {[1, 2, 3, 4, 5].map((count) => (
                 <button
                   type="button"
                   key={count}
                   onClick={() => setEstimatedFish(count)}
-                  className={`w-6 h-6 rounded-md font-bold text-xs flex items-center justify-center transition-all ${
-                    estimatedFish === count
-                      ? 'bg-amber-400 text-amber-950 font-black shadow-xs'
-                      : 'bg-slate-100 dark:bg-slate-800 text-slate-500 hover:bg-slate-200'
-                  }`}
+                  className="w-6 h-6 font-bold text-xs flex items-center justify-center transition-colors"
+                  style={{
+                    borderRadius: 'var(--radius-chip)',
+                    backgroundColor: estimatedFish === count ? 'var(--streak-accent)' : 'var(--bg-surface-muted)',
+                    color: estimatedFish === count ? '#FFFFFF' : 'var(--text-secondary)',
+                  }}
                   title={`${count} pomodoros`}
                 >
                   {count}
                 </button>
               ))}
-              <span className="ml-0.5 text-sm" title="Pescaditos de enfoque">
-                🐟
-              </span>
             </div>
           </div>
         </div>
@@ -182,13 +196,19 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
       {/* Task List */}
       <div className="space-y-2.5">
         {filteredTasks.length === 0 ? (
-          <div className="text-center py-12 px-4 rounded-3xl bg-slate-50/50 dark:bg-slate-900/30 border border-dashed border-slate-200 dark:border-slate-800">
-            <span className="text-4xl block mb-2">🐾</span>
-            <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">
-              No hay tareas en esta categoría
+          <div
+            className="text-center py-12 px-4 border border-dashed"
+            style={{
+              borderRadius: 'var(--radius-card)',
+              backgroundColor: 'var(--bg-surface-muted)',
+              borderColor: 'var(--border-strong)',
+            }}
+          >
+            <p className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
+              No hay tareas en esta vista
             </p>
-            <p className="text-xs text-slate-400 mt-1">
-              ¡Escribe un objetivo arriba para empezar a acumular sesiones de enfoque!
+            <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
+              Escribe un objetivo arriba para empezar a sumar sesiones de enfoque.
             </p>
           </div>
         ) : (
@@ -198,61 +218,59 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
             return (
               <div
                 key={task.id}
-                className={`p-3.5 sm:p-4 rounded-2xl border transition-all flex items-center justify-between gap-3 ${
-                  task.completed
-                    ? 'bg-slate-50/60 dark:bg-slate-900/40 border-slate-200 dark:border-slate-800/80 opacity-60'
+                className="p-3.5 sm:p-4 border transition-all flex items-center justify-between gap-3"
+                style={{
+                  borderRadius: 'var(--radius-control)',
+                  backgroundColor: task.completed
+                    ? 'var(--bg-surface-muted)'
                     : isCurrent
-                    ? 'bg-pink-50/70 dark:bg-pink-950/20 border-pink-300 dark:border-pink-800/60 shadow-xs ring-1 ring-pink-400/30'
-                    : 'bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
-                }`}
+                    ? 'var(--accent-soft)'
+                    : 'var(--bg-surface)',
+                  borderColor: isCurrent && !task.completed ? 'var(--accent)' : 'var(--border-subtle)',
+                  opacity: task.completed ? 0.65 : 1,
+                }}
               >
-                {/* Complete checkbox & details */}
                 <div className="flex items-center gap-3 min-w-0">
                   <button
+                    type="button"
                     onClick={() => {
                       onToggleCompleteTask(task.id);
-                      if (!task.completed) {
-                        audioService.playChime(true);
-                      }
+                      if (!task.completed) audioService.playChime(true);
                     }}
-                    className={`w-7 h-7 rounded-xl flex items-center justify-center transition-transform active:scale-90 shrink-0 ${
-                      task.completed
-                        ? 'bg-emerald-500 text-white'
-                        : 'border border-slate-300 dark:border-slate-600 text-slate-400 hover:border-emerald-500 hover:text-emerald-500'
-                    }`}
+                    className="w-7 h-7 flex items-center justify-center transition-transform active:scale-90 shrink-0"
+                    style={{
+                      borderRadius: 'var(--radius-chip)',
+                      color: task.completed ? 'var(--break-accent)' : 'var(--text-muted)',
+                    }}
                     title={task.completed ? 'Marcar como pendiente' : 'Marcar como completada'}
                   >
                     {task.completed ? (
-                      <CheckCircle2 className="w-4 h-4 fill-current text-emerald-500 bg-white rounded-full" />
+                      <CheckCircle2 className="w-5 h-5" />
                     ) : (
-                      <Circle className="w-4 h-4" />
+                      <Circle className="w-5 h-5" />
                     )}
                   </button>
 
                   <div className="min-w-0">
                     <p
-                      className={`text-sm font-medium truncate ${
-                        task.completed
-                          ? 'line-through text-slate-400 dark:text-slate-500'
-                          : 'text-slate-800 dark:text-slate-100'
-                      }`}
+                      className={`text-sm font-medium truncate ${task.completed ? 'line-through' : ''}`}
+                      style={{ color: task.completed ? 'var(--text-muted)' : 'var(--text-primary)' }}
                     >
                       {task.title}
                     </p>
-
-                    <div className="flex items-center gap-2 mt-1 text-[11px] text-slate-400 dark:text-slate-500">
-                      <span className="font-semibold text-slate-600 dark:text-slate-400">
+                    <div className="flex items-center gap-2 mt-0.5 text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                      <span className="font-semibold" style={{ color: 'var(--text-secondary)' }}>
                         {task.category}
                       </span>
                       <span>·</span>
-                      <span className="font-mono tabular-nums">
-                        {task.completedFish} / {task.estimatedFish} 🐟
+                      <span className="mf-timer-digits">
+                        {task.completedFish}/{task.estimatedFish} sesiones
                       </span>
-                      {isCurrent && (
+                      {isCurrent && !task.completed && (
                         <>
                           <span>·</span>
-                          <span className="text-pink-600 dark:text-pink-400 font-bold">
-                            En el temporizador
+                          <span className="font-bold" style={{ color: 'var(--accent-text)' }}>
+                            En foco
                           </span>
                         </>
                       )}
@@ -260,13 +278,17 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
                   </div>
                 </div>
 
-                {/* Actions */}
-                <div className="flex items-center gap-1 shrink-0">
+                <div className="flex items-center gap-1.5 shrink-0">
                   {!task.completed && !isCurrent && (
                     <button
+                      type="button"
                       onClick={() => onSelectActiveTask(task.id)}
-                      className="px-2.5 py-1.5 rounded-lg bg-pink-50 dark:bg-pink-950/40 hover:bg-pink-100 dark:hover:bg-pink-900/60 text-pink-600 dark:text-pink-400 text-xs font-semibold flex items-center gap-1 transition-colors"
-                      title="Poner esta tarea en el temporizador"
+                      className="px-2.5 py-1.5 text-xs font-semibold flex items-center gap-1 transition-colors"
+                      style={{
+                        borderRadius: 'var(--radius-chip)',
+                        backgroundColor: 'var(--accent-soft)',
+                        color: 'var(--accent-text)',
+                      }}
                     >
                       <Play className="w-3 h-3 fill-current" />
                       <span className="hidden sm:inline">Enfocar</span>
@@ -274,8 +296,10 @@ export const TaskManager: React.FC<TaskManagerProps> = ({
                   )}
 
                   <button
+                    type="button"
                     onClick={() => onDeleteTask(task.id)}
-                    className="p-1.5 text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg transition-colors"
+                    className="p-1.5 hover:text-rose-500 hover:bg-rose-500/10 rounded-lg transition-colors"
+                    style={{ color: 'var(--text-muted)' }}
                     title="Eliminar tarea"
                   >
                     <Trash2 className="w-4 h-4" />

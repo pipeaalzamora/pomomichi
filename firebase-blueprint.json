@@ -1,0 +1,384 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User preferences, theme profile (hombre/mujer), active companion, global counters, and streak metadata.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name shown in the profile menu.",
+          "maxLength": 100
+        },
+        "photoURL": {
+          "type": "string",
+          "description": "Profile avatar URL.",
+          "maxLength": 600
+        },
+        "themeProfile": {
+          "type": "string",
+          "description": "Visual theme profile chosen by the user.",
+          "enum": ["mujer", "hombre"]
+        },
+        "darkMode": {
+          "type": "boolean",
+          "description": "Whether night mode is active."
+        },
+        "activeCatId": {
+          "type": "string",
+          "description": "Currently selected companion cat ID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "activeTaskId": {
+          "type": "string",
+          "description": "Currently pinned focus task ID or empty string.",
+          "maxLength": 128
+        },
+        "completedPomodorosTotal": {
+          "type": "number",
+          "description": "Global total completed focus sessions."
+        },
+        "completedTasksTotal": {
+          "type": "number",
+          "description": "Global total completed tasks."
+        },
+        "currentStreakDays": {
+          "type": "number",
+          "description": "Current consecutive active days streak."
+        },
+        "bestStreakDays": {
+          "type": "number",
+          "description": "Highest consecutive active days streak."
+        },
+        "lastActiveDate": {
+          "type": "string",
+          "description": "Last active calendar day in YYYY-MM-DD format.",
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "streakFreezes": {
+          "type": "number",
+          "description": "Available streak freeze shields (0 to 3)."
+        },
+        "streakFrozenDates": {
+          "type": "array",
+          "description": "Dates protected by a streak freeze shield."
+        },
+        "dailyGoalPomodoros": {
+          "type": "number",
+          "description": "Target number of focus sessions per day."
+        },
+        "settings": {
+          "type": "object",
+          "description": "Timer durations, sound, and notification preferences."
+        },
+        "shortcuts": {
+          "type": "object",
+          "description": "Custom keyboard shortcut bindings."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation server timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update server timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "themeProfile",
+        "darkMode",
+        "activeCatId",
+        "completedPomodorosTotal",
+        "completedTasksTotal",
+        "currentStreakDays",
+        "bestStreakDays",
+        "lastActiveDate",
+        "streakFreezes",
+        "dailyGoalPomodoros",
+        "settings",
+        "shortcuts",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Isolated private PII record for the authenticated user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "email", "updatedAt"]
+    },
+    "Task": {
+      "title": "Task",
+      "description": "User focus task with estimated and completed pomodoro sessions.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "estimatedFish": {
+          "type": "number"
+        },
+        "completedFish": {
+          "type": "number"
+        },
+        "completed": {
+          "type": "boolean"
+        },
+        "category": {
+          "type": "string",
+          "enum": ["Estudio", "Trabajo", "Lectura", "Creatividad", "Bienestar"]
+        },
+        "createdAtMs": {
+          "type": "number"
+        },
+        "completedAtMs": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "estimatedFish",
+        "completedFish",
+        "completed",
+        "category",
+        "createdAtMs",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CatEntry": {
+      "title": "CatEntry",
+      "description": "Unlocked companion cat or custom user-uploaded cat photo.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "catId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "unlocked": {
+          "type": "boolean"
+        },
+        "isCustom": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "bio": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "rarity": {
+          "type": "string",
+          "enum": ["Común", "Adorable", "Mágico", "Legendario"]
+        },
+        "imageSrc": {
+          "type": "string",
+          "maxLength": 350000
+        },
+        "favoriteSnack": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "personality": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "pawPower": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "primaryColor": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "bgColor": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "badgeColor": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "catId", "unlocked", "isCustom", "createdAt", "updatedAt"]
+    },
+    "DailyStat": {
+      "title": "DailyStat",
+      "description": "Per-day focus statistics powering charts, heatmaps, and streaks.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "date": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "focusMinutes": {
+          "type": "number"
+        },
+        "completedPomodoros": {
+          "type": "number"
+        },
+        "completedTasks": {
+          "type": "number"
+        },
+        "goalReached": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "date",
+        "focusMinutes",
+        "completedPomodoros",
+        "completedTasks",
+        "goalReached",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AchievementEntry": {
+      "title": "AchievementEntry",
+      "description": "Progress and unlock state for a user achievement.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "achievementId": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "progress": {
+          "type": "number"
+        },
+        "unlocked": {
+          "type": "boolean"
+        },
+        "unlockedAtMs": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "achievementId",
+        "progress",
+        "unlocked",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profile, theme preference (hombre/mujer), streaks, and settings."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Isolated private user email/PII."
+    },
+    "/users/{userId}/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/Task" },
+      "description": "User's Pomodoro tasks."
+    },
+    "/users/{userId}/cats/{catId}": {
+      "schema": { "$ref": "#/entities/CatEntry" },
+      "description": "User's unlocked cat companions and custom photo cats."
+    },
+    "/users/{userId}/dailyStats/{dateId}": {
+      "schema": { "$ref": "#/entities/DailyStat" },
+      "description": "Daily productivity stats and streak calendar entries."
+    },
+    "/users/{userId}/achievements/{achievementId}": {
+      "schema": { "$ref": "#/entities/AchievementEntry" },
+      "description": "User achievement progress and unlocks."
+    }
+  }
+}

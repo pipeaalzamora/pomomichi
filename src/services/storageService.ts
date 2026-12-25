@@ -1,15 +1,12 @@
 import { AppState, Task, CatAvatar, Achievement, DailyStat } from '../types';
 import { INITIAL_CATS, INITIAL_ACHIEVEMENTS } from '../data/catsData';
+import { getTodayLocal } from './streakService';
 
 const STORAGE_KEY = 'michifocus_app_state_v1';
 const BACKUP_HISTORY_KEY = 'michifocus_local_backups';
 
 export function getTodayDateString(): string {
-  const d = new Date();
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
+  return getTodayLocal();
 }
 
 export function generateRoomCode(): string {
@@ -56,6 +53,7 @@ export function getInitialState(): AppState {
       focusMinutes: 25,
       completedPomodoros: 1,
       completedTasks: 1,
+      goalReached: false,
     },
   };
 
@@ -67,6 +65,9 @@ export function getInitialState(): AppState {
     currentStreakDays: 1,
     bestStreakDays: 1,
     lastActiveDate: today,
+    streakFreezes: 1,
+    streakFrozenDates: [],
+    dailyGoalPomodoros: 3,
     dailyHistory: initialHistory,
     tasks: sampleTasks,
     activeTaskId: 'task-1',
@@ -93,6 +94,7 @@ export function getInitialState(): AppState {
       toggleTheme: 'd',
     },
     darkMode: false,
+    themeProfile: 'mujer',
   };
 }
 

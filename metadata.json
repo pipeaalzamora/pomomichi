@@ -1,0 +1,6 @@
+{
+  "name": "MichiFocus - Pomodoro & Santuario de Gatitos",
+  "description": "Pomodoro acogedor de gatitos con avatares coleccionables, estadísticas de productividad, sonidos relajantes, maullidos suaves y sincronización en la nube en tiempo real.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
